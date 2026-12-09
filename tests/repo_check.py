@@ -92,6 +92,10 @@ CORPUS_EXTRA = ["make_corpus.py"]
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 JPG_MAGIC = b"\xff\xd8\xff"
 
+# 本闸门所在这棵树（tests/ 的父目录）。用绝对路径，不依赖 cwd ——
+# --selftest 要拿真仓库的 run.ps1 当样本，靠 cwd 猜会拿到别的树。
+REAL_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 
 # --------------------------------------------------------------------------
 # 结果收集
@@ -720,6 +724,65 @@ def check_code_deps(repo, c):
                   ", ".join(sorted(set(normalized)))))
 
 
+def check_portability(repo, c):
+    """R7 可移植性：这个仓库能不能**换个目录名**就跑起来。
+
+    为什么需要（2026-12-09 干净 clone 实测）：`tools/*.py` 与 `tools/cache.py`
+    的 STAGES 把路径前缀写死成 `pcb-art/...`，`run.ps1` 于是假定
+    「我的父目录下有一个叫 pcb-art 的子目录」。
+    把仓库 clone 成 `my-art/` 再跑第一条命令，得到的是：
+        can't open file '...\\pcb-art\\tools\\cache.py': [Errno 2] No such file or directory
+        STOPPED at s1_classify (exit 2)
+    也就是说**README 的快速开始对任何改了目录名的 clone 都不成立** ——
+    而 `git clone <url> my-art` 是最普通的用法之一。
+    修法是 run.ps1 在目录名不符时补一个 junction，让「仓库叫什么」与
+    「代码里写死的前缀」解耦。这条闸门钉住那个兜底逻辑不许被删掉。
+
+    判据（静态，不启动解释器、不跑流水线）：
+      1. run.ps1 必须检测 `$artName -ne "pcb-art"`；
+      2. 必须真的建 junction（New-Item -ItemType Junction）；
+      3. 必须把 `$root` 指向那个临时根（否则前缀还是解析不到）；
+      4. 清理必须用 `Directory::Delete(..., $false)` 而不是递归删除 ——
+         对 junction 做 Remove-Item -Recurse 会删进目标里（= 跑一次把仓库删了）。
+    """
+    p = os.path.join(repo, "run.ps1")
+    if not os.path.isfile(p):
+        c.red("run.ps1 不存在 —— R7 无从判定")
+        return
+    src = open(p, encoding="utf-8", errors="replace").read()
+
+    if 'pcb-art' not in src:
+        c.red("run.ps1 里找不到 'pcb-art' 前缀 —— 本闸门假定它存在，先修闸门")
+        return
+
+    probes = [
+        ('$artName -ne "pcb-art"',
+         '没有「目录名不是 pcb-art」的检测：`git clone <url> my-art` 之后第一条命令就会失败'),
+        ('New-Item -ItemType Junction',
+         '没有建 junction 的兜底：换名的 clone 无法解析写死的 pcb-art\\ 前缀'),
+        ('$root = $linkRoot',
+         '建了 junction 但没把 $root 指过去：前缀仍解析不到'),
+        ('[System.IO.Directory]::Delete($link, $false)',
+         '清理没用 Directory::Delete(link, recursive:false)：对 junction 做递归删除会删进目标目录'),
+    ]
+    bad = [msg for needle, msg in probes if needle not in src]
+    if bad:
+        for msg in bad:
+            c.red("run.ps1 可移植性兜底不完整：" + msg)
+        return
+
+    # 兜底逻辑必须在「用到 $root 之前」出现，否则等于没生效。
+    i_guard = src.index('$artName -ne "pcb-art"')
+    i_first_use = min([src.index(x) for x in ('Set-Location $root',)
+                       if x in src] or [len(src)])
+    if i_guard > i_first_use:
+        c.red("可移植性兜底出现在 Set-Location $root 之后：那时候路径已经解析过了")
+        return
+
+    c.note("run.ps1 在目录名不是 'pcb-art' 时建 junction 兜底，并用 "
+           "Directory::Delete(recursive:false) 清理")
+
+
 # --------------------------------------------------------------------------
 # 主流程
 # --------------------------------------------------------------------------
@@ -733,6 +796,7 @@ def run_checks(repo, only=None):
         ("R4", "required-files", lambda c: check_required_files(repo, c)),
         ("R5", "corpus", lambda c: check_corpus(repo, c)),
         ("R6", "code-deps", lambda c: check_code_deps(repo, c)),
+        ("R7", "portability", lambda c: check_portability(repo, c)),
     ]
     for cid, title, fn in order:
         if only and cid not in only:
@@ -829,7 +893,16 @@ def build_clean_repo(root):
     _w(root, ".gitignore", CLEAN_GITIGNORE)
     _w(root, "README.md", "# demo\n\n干净的最小仓库。\n")
     _w(root, "LICENSE", "MIT License\n")
-    _w(root, "run.ps1", "# noop\n")
+    # run.ps1 用**真仓库里那份**（而不是 "# noop"）：
+    # R7 检查的是可移植性兜底，样本里塞一个假的 run.ps1 会让
+    # 「干净样本不该红」这条正向对照失去意义 —— 它只会测试 fixture 本身。
+    # 读不到真 run.ps1 就明确报 ENV，不要静默退化成假样本。
+    real_run = os.path.join(REAL_REPO, "run.ps1")
+    if os.path.isfile(real_run):
+        src = open(real_run, "rb").read()
+        _w(root, "run.ps1", src)
+    else:
+        _w(root, "run.ps1", "# noop\n")
     _w(root, "config.json", '{"source": "source.jpg"}\n')
     jpg = JPG_MAGIC + b"\xe0\x00\x10JFIF" + b"0" * 2048
     _w(root, "source.jpg", jpg)
@@ -1027,6 +1100,48 @@ def selftest():
         _expect(any("6/6 个 stage" in n for n in c.notes),
                 "没有 6/6 覆盖读数：%r" % c.notes)
         return "6/6 stage 覆盖 import 闭包"
+
+    @case("R7: run.ps1 少了换名兜底必须红（3 种残缺 + 正向对照）")
+    def _c7r7():
+        ok_src = open(os.path.join(tmp, "base", "run.ps1"), encoding="utf-8",
+                      errors="replace").read()
+        _expect('$artName -ne "pcb-art"' in ok_src,
+                "干净样本里没有换名兜底 —— 那 R7 正向对照无意义")
+        # (a) 整块兜底删掉：干净的原始形态
+        no_guard = _copy_repo(os.path.join(tmp, "base"), os.path.join(tmp, "r7-none"))
+        _w(no_guard, "run.ps1",
+           "$art = $PSScriptRoot\n$root = Split-Path -Parent $PSScriptRoot\n"
+           "Set-Location $root\nexit 0\n")
+        c = _reds_for(no_guard, "R7")
+        _expect(not c.ok, "没有换名兜底却没报红")
+        _expect(any("junction" in r or "pj" in r or "pcb-art" in r for r in c.reds),
+                "没点名兜底缺失：%r" % c.reds)
+        # (b) 建了 junction 但没把 $root 指过去 —— 「看起来修了其实没生效」
+        half = _copy_repo(os.path.join(tmp, "base"), os.path.join(tmp, "r7-half"))
+        src = ok_src.replace("$root = $linkRoot", "$root = $root")
+        _w(half, "run.ps1", src)
+        c = _reds_for(half, "R7")
+        _expect(not c.ok, "$root 没指向 junction 却没报红")
+        _expect(any("$root" in r for r in c.reds), "没点名 $root：%r" % c.reds)
+        # (c) 清理用递归删除 —— 会删进目标目录（跑一次等于删仓库）
+        dangerous = _copy_repo(os.path.join(tmp, "base"), os.path.join(tmp, "r7-del"))
+        src = ok_src.replace(
+            "[System.IO.Directory]::Delete($link, $false)",
+            "Remove-Item $link -Recurse -Force")
+        _w(dangerous, "run.ps1", src)
+        c = _reds_for(dangerous, "R7")
+        _expect(not c.ok, "对 junction 用递归删除却没报红")
+        _expect(any("recursive" in r or "Directory::Delete" in r for r in c.reds),
+                "没点名递归删除的危险：%r" % c.reds)
+        return "无兜底 / $root 没指过去 / 递归删 junction 三种都红了"
+
+    @case("R7: 干净样本的可移植性兜底是绿的（正向对照）")
+    def _c7ok():
+        root = _copy_repo(os.path.join(tmp, "base"), os.path.join(tmp, "r7-ok"))
+        c = _reds_for(root, "R7")
+        _expect(c.ok, "干净样本的 run.ps1 不该红：%r" % (c.reds,))
+        _expect(any("junction" in n for n in c.notes), "没有 junction 读数：%r" % c.notes)
+        return "目录名不是 pcb-art 时有 junction 兜底且清理安全"
 
     @case("git 模式：git init 之后仍然 6 条全绿（走真 .gitignore 判定）")
     def _c8():

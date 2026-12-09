@@ -56,6 +56,33 @@ $env:PYTHONIOENCODING = "utf-8"
 $art = $PSScriptRoot
 $root = Split-Path -Parent $PSScriptRoot
 
+# ---- 可移植性：仓库目录名不必叫 pcb-art ----
+# tools\*.py 与 tools\cache.py 的 STAGES 里把路径前缀写死成 "pcb-art\..."，
+# 所以**相对根目录下必须有一个名为 pcb-art 的子目录**。
+# 把仓库 clone 成别的名字（`git clone ... my-art`）就会在第一条命令上失败：
+#   can't open file '...\pcb-art\tools\cache.py': [Errno 2] No such file or directory
+# 干净 clone 验收时实测到就是这个错（exit 2，s1 都没开始跑）。
+# 解法不是让用户改名（那会让 README 的快速开始对新 clone 直接不成立），
+# 而是在临时目录里补一个 junction 指向本目录，让「仓库叫什么名字」与
+# 「代码里写死的前缀」解耦。这比复制一份镜像便宜：零拷贝，缓存仍是同一份。
+$artName = Split-Path -Leaf $art
+$linkRoot = $null
+if ($artName -ne "pcb-art") {
+    $linkRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pcb-art-run-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+    try {
+        New-Item -ItemType Directory -Force -Path $linkRoot | Out-Null
+        New-Item -ItemType Junction -Path (Join-Path $linkRoot "pcb-art") -Target $art | Out-Null
+        $root = $linkRoot
+        Write-Host "repo dir is '$artName' (not 'pcb-art'); using junction root $linkRoot" -ForegroundColor Yellow
+    } catch {
+        if ($linkRoot -and (Test-Path $linkRoot)) { Remove-Item $linkRoot -Recurse -Force -ErrorAction SilentlyContinue }
+        Write-Host "Cannot create the junction needed because this repo directory is named '$artName'." -ForegroundColor Red
+        Write-Host "Either rename this directory to 'pcb-art', or run from a directory whose name is 'pcb-art'." -ForegroundColor Red
+        Write-Host ("reason: " + $_.Exception.Message) -ForegroundColor Red
+        exit 2
+    }
+}
+
 $py = "C:\Users\UserX\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 if (-not (Test-Path $py)) {
     $py = "python"
@@ -230,6 +257,16 @@ if ($isolated -and $harvestOut) {
     Write-Host "ISOLATED harvest: out=$harvestOut work=$harvestWork exit=$code" -ForegroundColor Yellow
     Set-Location $root
     Remove-Item -Recurse -Force $stageRoot
+}
+
+# 临时 junction 清理。必须用 Directory::Delete(link, recursive:false)：
+# 对 junction 做 Remove-Item -Recurse 在旧 PowerShell 上会**删到目标里去** ——
+# 那等于「跑一次流水线把仓库删了」，是这里唯一真正危险的操作。
+if ($linkRoot) {
+    Set-Location $art
+    $link = Join-Path $linkRoot "pcb-art"
+    try { [System.IO.Directory]::Delete($link, $false) } catch { }
+    Remove-Item $linkRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 exit $code
