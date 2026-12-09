@@ -1,0 +1,76 @@
+# ============================================================
+# pcb-art · 什么入库 / 什么不入库
+#
+# 原则：**能由 source.jpg + tools/ + config.json 重新算出来的，一律不入库。**
+# 这条原则直接来自本仓库自己的承诺：同一输入 → 逐字节相同的 Gerber（实测 9 层
+# 两次生成 sha256 全同）。既然可重算，把中间产物塞进 git 只会让 clone 变慢、
+# 让 diff 变成噪声、让「哪份才是真的」变成第二个真源。
+#
+# 但**交付物**与**证据**要入库 —— 它们是结论的载体，不可重算出「当时那一次」。
+# 边界写在下面每一段的注释里。
+# ============================================================
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# ---------- 中间产物：全部可重算 ----------
+# 六段流水线的 stage 产物（s1_classmap.npy 等），最大的一份 53 MB。
+# 复跑：pwsh -NoProfile -File run.ps1
+/work/
+
+# 内容寻址缓存（108 MB）。它的**价值**是「热跑 0.87 s」，不是「把缓存提交上去」——
+# 换台机器必然 miss，提交它只会让 clone 变重。
+out/_cache/
+
+# 探针与一次性分析（77 MB）。它们是当时的证据，但目录级不可控；
+# 需要长期保留的结论已经写进 out/*.md 与 docs/*.md 了。
+out/_probe/
+
+# 根级 _probe/：2026-12-07 那天的调试截图与 15 个小脚本（2.2 MB）。
+# 一次性证据，结论已进 docs/*.md；保留在磁盘但不入库。
+/_probe/
+
+# 旧版备份目录（_bak-49mm 等）
+out/_bak-*/
+
+# 源码快照（某次对照实验把 tools/*.py + configs 整体复制了一份）。
+# **不入库**：仓库里出现第二份 .py 就变成第二个真源，`grep`/`import` 都会歧义。
+# 真要留证，留 SHA256.txt 那几行数字（进 out/*.md 的报告里），别留副本。
+out/baseline-snapshot-*/
+
+# 语料跑批的中间产物与逐图产物；CORPUS-REPORT.md 才是结论
+out/corpus/*/work/
+out/corpus/*/gerber/
+out/corpus/*/preview/
+out/corpus/*/*.zip
+# out/corpus/_probe/ 是「带镜像 root 的隔离跑」留下的整棵树（内含镜像的
+# tools/ + work/ + gerber/），一次几十 MB 且完全可重生成。
+out/corpus/_probe/
+
+# ---------- 预览图：体积大且可从 Gerber 重出 ----------
+# 保留 render_front.png（README 要展示）+ metrics.json（读数），
+# 其余（compare.png 6 MB、分层视图、双面板对照）都可由
+# `pwsh -NoProfile -File run.ps1` 重出。
+out/preview/compare.png
+out/preview/render_layers.png
+out/preview/dual_*.png
+
+# 双面板打包（4.3 MB，可由 s0_dual→s6b_dfm 重出）
+out/PCB-ART-DUAL-PACKAGE.zip
+
+# ---------- 配置备份：历史调参痕迹，不是资产 ----------
+config.json.bak-*
+*.bak-*
+*.orig
+
+# ---------- 编辑器 / 系统 ----------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

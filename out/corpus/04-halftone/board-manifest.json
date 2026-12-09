@@ -1,0 +1,1 @@
+{"schemaVersion":1,"boardClass":"decorative","declaredAbsent":["bom","pnp","netlist","board_pdf","testpoints","drill","steel_paste"],"rationale":"语料 04-halftone（合成半调图：无平坦背景）跑出的 0 器件装饰性艺术板：无网络、无贴片、无测试点；剪影铺满整幅画面、无挂环。产物由 pcb-art\\run.ps1 真实生成，BOM/PnP/Netlist/TestPoints 从未生成；本板 s6 未给出 17 门结论（见 CORPUS-REPORT.md）。"}

@@ -1,0 +1,112 @@
+{
+  "_readme": "高保真版：板子放大到约 94x108mm，让细节在 mm 上变大，从而不必靠「补宽」保住最小线宽。fab 规则不变。",
+  "source": "pcb-art/char/sheet.jpg",
+  "sides": {
+    "top": {
+      "crop": {
+        "x0": 12,
+        "y0": 12,
+        "x1": 535,
+        "y1": 611
+      },
+      "mirror": false
+    },
+    "bottom": {
+      "crop": {
+        "x0": 945,
+        "y0": 12,
+        "x1": 1436,
+        "y1": 611
+      },
+      "mirror": true
+    }
+  },
+  "palette": {
+    "black": [
+      0,
+      0,
+      0
+    ],
+    "deepblue": [
+      8,
+      34,
+      92
+    ],
+    "midblue": [
+      0,
+      84,
+      164
+    ],
+    "white": [
+      250,
+      253,
+      250
+    ],
+    "gold": [
+      176,
+      148,
+      70
+    ]
+  },
+  "mm_per_px": 0.13,
+  "board_margin_mm": 0.5,
+  "work_px_per_mm": 40,
+  "render_px_per_mm": 30,
+  "render_supersample": 2,
+  "dfm_px_per_mm": 40,
+  "rules": {
+    "min_feature_mm": 0.127,
+    "target_copper_mm": 0.19,
+    "edge_clear_mm": 0.25,
+    "mask_expand_mm": 0.03,
+    "silk_min_mm": 0.15,
+    "silk_to_mask_mm": 0.08,
+    "silk_to_edge_mm": 0.2,
+    "simplify_tol_mm": 0.0125,
+    "trace_smooth_iters": 6,
+    "min_area_mm2": 0.015,
+    "gold_thin_max_halfwidth_px": 4.0,
+    "copper_widen_target_mm": 0.127
+  },
+  "lanyard": {
+    "drill_mm": 2.5,
+    "min_wall_mm": 1.0
+  },
+  "render_colors": {
+    "soldermask_blue": [
+      7,
+      86,
+      158
+    ],
+    "soldermask_blue_over_copper": [
+      3,
+      39,
+      96
+    ],
+    "soldermask_blue_deep": [
+      2,
+      24,
+      62
+    ],
+    "copper_gold": [
+      167,
+      154,
+      91
+    ],
+    "silk_white": [
+      252,
+      253,
+      249
+    ],
+    "background": [
+      0,
+      0,
+      0
+    ],
+    "soldermask_skin": [
+      245,
+      206,
+      192
+    ]
+  }
+}

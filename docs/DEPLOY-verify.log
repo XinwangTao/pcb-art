@@ -1,0 +1,213 @@
+pcb-art-board 部署验收原始日志
+生成时间: 2026-12-09 18:12:05 +08:00
+机器/工作区: D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace
+说明: 每段以 '########## <命令说明>' 开头，'########## EXIT=<退出码>' 结尾；输出为原样捕获（含 stderr 的 OpenCV 警告）。
+
+########## [1] 基础 python 版本
+3.12.14 (main, Sep  1 2026, 14:17:39) [MSC v.1944 64 bit (AMD64)]
+########## EXIT=0
+
+########## [2] venv python 版本
+3.12.14 (main, Sep  1 2026, 14:17:39) [MSC v.1944 64 bit (AMD64)]
+########## EXIT=0
+
+########## [3] venv 已装包 (pip list)
+Package                Version
+---------------------- --------
+numpy                  2.5.5
+opencv-python-headless 5.1.0.95
+pillow                 13.0.0
+pip                    25.0.1
+shapely                2.2.0
+########## EXIT=0
+
+########## [4] 依赖 import 实测 (非 pip 自述)
+cv2 5.1.0 np 2.5.5 PIL 13.0.0 shapely 2.2.0
+########## EXIT=0
+
+########## [5] 技能安装清单
+SKILL.md exists      : True / size=99264
+README.md exists     : True
+LICENSE exists       : True
+DEPLOY.md exists     : True / size=3796
+references 文件数    : 273
+scripts 文件数       : 10
+scripts .py 数       : 8
+--- scripts/*.py ---
+compose.py
+make_geometry.py
+make_lineart.py
+palette_probe.py
+preview.py
+probe_fills.py
+push_cli.py
+push_to_eda.py
+########## EXIT=0
+
+########## [6] SKILL.md frontmatter name 行
+name: pcb-art-board
+########## EXIT=0
+
+########## [7] palette_probe.py --help
+usage: palette_probe.py [-h] --src SRC [--k K] [--top TOP] [--merge MERGE]
+
+options:
+  -h, --help     show this help message and exit
+  --src SRC      四色平涂源图
+  --k K          聚类数，默认 12
+  --top TOP      打印前 N 个主色，默认 8
+  --merge MERGE  色距小于这个值就并成一簇（0~255 RGB 欧氏距离），默认 18
+########## EXIT=0
+
+########## [8] make_geometry.py --help
+usage: make_geometry.py [-h] --src SRC [--out OUT] [--height HEIGHT]
+                        [--margin MARGIN] [--copper-in COPPER_IN] [--up UP]
+                        [--colors COLORS] [--single-blue]
+                        [--speck {auto,keep,off}] [--ppm PPM]
+
+options:
+  -h, --help            show this help message and exit
+  --src SRC             四色平涂源图
+  --out OUT             输出目录
+  --height HEIGHT       成品主体高度 mm（不含板边余量）
+  --margin MARGIN       板边余量 mm
+  --copper-in COPPER_IN
+                        铜内缩 mm
+  --up UP               描边前上采样倍数
+  --colors COLORS       手动指定四色，如
+                        gold:#B38E5D,navy:#243053,lblue:#75A1CE,white:#FFFFFF
+  --single-blue         单蓝模式：铜=整个剪影，不做明暗两档（最干净，无细缝）
+  --speck {auto,keep,off}
+                        小色块清理策略：auto=按细节密度自适应（细节层豁免），keep=全保留，off=老行为按默认阈值全清
+  --ppm PPM             预览分辨率 px/mm
+########## EXIT=0
+
+########## [9] push_cli.py --help
+usage: push_cli.py [-h] --json JSON [--exe EXE] [--session SESSION]
+                   [--new-project NEW_PROJECT] [--both] [--single] [--keep]
+                   [--chunk CHUNK] [--merge MERGE] [--batch-bytes BATCH_BYTES]
+                   [--no-auto-open] [--snap SNAP] [--timeout TIMEOUT]
+
+options:
+  -h, --help            show this help message and exit
+  --json JSON           make_geometry.py 产出的 polys.json
+  --exe EXE             lceda-pro.exe 路径，默认自动探测
+  --session SESSION     指定会话 id，默认选可见窗口
+  --new-project NEW_PROJECT
+                        新建工程并画进去（给工程名）
+  --both                正反六层（1/2/3/4/5/6）。这是默认值，显式写上也不会出错
+  --single              只写顶层 1/3/5。仅当用户明确说'只要一面'时才用
+  --keep                不清空旧图元
+  --chunk CHUNK         每批填充图元数上限，默认 40
+  --merge MERGE         同层每 N 个多边形合并成 1 个图元，避开 EDA 240~320 图元崩溃线；1 或 0
+                        表示不合并。默认 15
+  --batch-bytes BATCH_BYTES
+                        每批 invoke 代码字节上限（官方 1MB 硬限），默认 921600
+  --no-auto-open        无存活会话时不自动拉起 EDA 窗口
+  --snap SNAP           截图保存路径；不给则不截图
+  --timeout TIMEOUT     单条 invoke 超时秒数
+########## EXIT=0
+
+========== 端到端最小验证 ==========
+起点图: pcb-art\source.jpg  (1930x1168)
+输出目录: _tmp\pcb-art-board-run
+
+########## [10a] 任务书原命令（src/out 均为中文路径）——本机已知坑，预期失败
+[ WARN:0@1.050] global loadsave.cpp:279 findDecoder imread_('D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-art\source.jpg'): can't open/read file: check file path/integrity
+读不到图片: D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-art\source.jpg
+########## EXIT=1
+
+########## [10b] 同一命令改用 ASCII junction 路径 —— 真实成功
+主体 1930x1168 px，0.0466 mm/px，成品约 90.0 x 54.5 mm
+调色板(manual): {'gold': '#B38E5D', 'navy': '#243053', 'lblue': '#75A1CE', 'white': '#FFFFFF'}
+碎片清理: auto —— 细节层 ['gold', 'navy', 'lblue'] 全保留，其余层按默认阈值清理
+四色面积 mm2: {'gold': np.float64(429.1), 'navy': np.float64(3847.6), 'lblue': np.float64(205.0), 'white': np.float64(420.2)}
+矢量圆滑: shapely 亚像素（开）
+多边形数量: 板框 1 / 铜 84 / 金 164 / 白 335
+  面积对账 copper 矢量 1054.9 / 掩膜 1054.4 mm2 （100.0%）
+  面积对账 gold   矢量 419.3 / 掩膜 429.1 mm2 （97.7%）
+  面积对账 white  矢量 406.5 / 掩膜 420.2 mm2 （96.7%）
+已输出 D:\pa-run\preview.png 与 D:\pa-run\compare.png
+########## EXIT=0
+
+########## [11] 产物清单与大小
+compare.png        696119 bytes  2026-12-09 18:14:53
+polys.json        2141960 bytes  2026-12-09 18:14:52
+preview.png        104185 bytes  2026-12-09 18:14:52
+########## EXIT=0
+
+########## [12] polys.json json.load + 各组多边形数量
+json.load OK, top keys = ['board', 'copper', 'gold', 'white', 'navy', 'meta']
+board=1 copper=84 gold=164 white=335 navy=291
+meta = {"src": "D:\\pa-src\\source.jpg", "mm_per_px": 0.046632124352331605, "height_mm": 90.0, "two_blue": true, "palette": {"gold": [93, 142, 179], "navy": [83, 48, 36], "lblue": [206, 161, 117], "white": [255, 255, 255]}}
+########## EXIT=0
+
+########## [13] preview.png 非空校验 (>10KB)
+path=D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\_tmp\pcb-art-board-run\preview.png
+bytes=104185
+gt10KB=True
+########## EXIT=0
+
+########## [14] palette_probe.py 真实运行（证明 cv2 真工作，不是只 import）
+尺寸 1930 x 1168 px
+
+#   hex       占比       rgb                bgr
+2   #000000   48.35%  rgb(  0,  0,  0)   (  0,  0,  0)
+0   #363736   21.83%  rgb( 54, 55, 54)   ( 54, 55, 54)
+4   #04275D    9.50%  rgb(  4, 39, 93)   ( 93, 39,  4)
+10  #4B4E4E    4.87%  rgb( 75, 78, 78)   ( 78, 78, 75)
+6   #AA9954    3.59%  rgb(170,153, 84)   ( 84,153,170)
+1   #F4F5E9    2.27%  rgb(244,245,233)   (233,245,244)
+
+共 12 个有效主色簇（已合并近似色）
+
+填进 make_geometry.py：
+  --colors "gold:#XXXXXX,navy:#XXXXXX,lblue:#XXXXXX,white:#FFFFFF"
+角色判断：最亮→white，最暗→navy，偏黄棕→gold，剩下的蓝→lblue
+四个角色缺一个都会报错；白一定要写 #FFFFFF（丝印色固定）。
+########## EXIT=0
+
+========== 嘉立创 EDA CLI 通道（只读确认，未写板） ==========
+
+########## [15] lceda-pro.exe 文件版本
+FileVersion=4.1.126 ProductVersion=4.1.126 ProductName=嘉立创EDA(专业版)
+########## EXIT=0
+
+########## [16] lceda-pro doctor（通道自检）
+{"ok":true,"value":{"endpoint":"JLCEDAPro06ad357e","connected":true,"bridgeVersion":"4.1.126.e878aa07","versionMatch":true,"resultChannel":true},"logs":[],"durationMs":190}
+########## EXIT=0
+
+########## [17] lceda-pro invoke --help（确认 invoke 子命令与参数存在；未写板）
+invoke
+
+Invoke a registered function by extension id + name (source runs on the editor command space; extUuid defaults to eda). ok:true means the code ran, not that the operation succeeded
+
+Usage:
+  lceda-pro invoke --session <value> [--code <value>] [--fn <value>] [--args <value>] [--ext-uuid <value>] [--timeout <value>] [--code-file <value>]
+
+Options:
+  --session  Session id (string, or positive integer)
+  --code  Source snippet (string; async function body), reads args via __CLI__.args. Its return value is reported as-is, so a top-level ok:true (and exit code 0) only means the code ran, not that the operation succeeded: validate the business result in the source itself and throw when it does not hold. Keep it small: the OS command-line length limit (~32 KB on Windows) is enforced before this CLI starts, so an oversized --code fails at spawn with ENAMETOOLONG and no JSON envelope; pass large or generated sources through --code-file instead.
+  --fn  Function name (default: run)
+  --args  Call arguments as a JSON object (e.g. '{"a":1}'), exposed to the source as __CLI__.args. Non-object values are rejected on the CLI (INVALID_ARGS); arrays are rejected over MCP (VALIDATION_ERROR). Omit --args to leave __CLI__.args undefined (not {})
+  --ext-uuid  Extension id (default: eda)
+  --timeout  Invocation budget in ms (integer, 1-86400000; default 60000). On expiry the CLI gives up waiting and returns REQUEST_TIMEOUT; the code is NOT interrupted and may keep running, its late result is discarded (see error.cause.executionState)
+  --code-file  Read source from a file instead of --code (use `-` for stdin); the right choice for large or generated sources, which the OS command-line length limit rejects at spawn
+
+Global flags: see "lceda-pro --help"
+########## EXIT=0
+
+========== 本机实测遇到的坑（都已在 DEPLOY.md 记录） ==========
+1. [10a] 显示：OpenCV 5.1 (opencv-python-headless 5.1.0) 在 Windows 无法处理非 ASCII 路径，
+   cv2.imread 返回 None、cv2.imwrite 返回 False。工作区路径含中文（D:\Users\陶鑫旺\...），
+   故任务书原命令直接失败（EXIT=1，报 '读不到图片'）。用 ASCII junction 别名（D:\pa-src / D:\pa-run）
+   后同一命令 EXIT=0 并产出全部产物 —— 未修改上游任何脚本。
+   受影响脚本 4 个：make_geometry.py / make_lineart.py / palette_probe.py / preview.py。
+2. lceda-pro.exe 的 stdout 用 PowerShell 的 > 文件重定向会抓到 0 字节（实测 size=0），
+   必须用 2>&1 | Out-String（或 cmd /c 重定向）才能拿到 JSON。[15]-[17] 即用前者捕获。
+3. venv 实际落在 C:\Users\陶鑫旺\.dsh\venvs\pcb-art-board（C:\Users\UserX 是 junction），两者等价。
+4. 未向 DSH runtime python 装任何包（隔离要求）；未向 _tmp\pcb-art-board 参考克隆写入；未向嘉立创 EDA 工程写板。
+
+========== 汇总 ==========
+验收命令合计 17 段：16 段 EXIT=0；唯一 EXIT=1 是 [10a] 刻意复现的已知坑，其替代路径 [10b] EXIT=0。
+polys.json 四组数量（--height 90，manual 四色）：board(板框)=1 copper(铜)=84 gold(金)=164 white(白)=335，另有 navy(深蓝)=291。

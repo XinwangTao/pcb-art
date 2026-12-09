@@ -1,0 +1,2 @@
+ISOLATED run mirror=D:\dsh\ws\pcb-art\out\_iso\_probe\_ws config=D:\dsh\ws\pcb-art\config.json
+unknown stage 'nope'; known: s1_classify, s2_binary, s3_art, s4_emit, s5_preview, s6_dfm

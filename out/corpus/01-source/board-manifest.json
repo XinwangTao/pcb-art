@@ -1,0 +1,1 @@
+{"schemaVersion":1,"boardClass":"decorative","declaredAbsent":["bom","pnp","netlist","board_pdf","testpoints","drill","steel_paste"],"rationale":"语料 01-source（= source.jpg 的字节级副本，corpus 设计栅格 26 px/mm）跑出的 0 器件装饰性铜/阻焊/丝印艺术板：无网络、无贴片、无测试点；挂环为 GKO 铣切非钻孔，GTP/GBP 无器件故为空层。产物由 pcb-art\\run.ps1 在隔离 root 下真实生成，BOM/PnP/Netlist/TestPoints 从未生成。"}

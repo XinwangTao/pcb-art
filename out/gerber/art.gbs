@@ -1,0 +1,9 @@
+%TF.GenerationSoftware,pcb-art,artgen,1*%
+%TF.FileFunction,Soldermask,Bot*%
+%TF.FilePolarity,Positive*%
+%FSLAX46Y46*%
+%MOMM*%
+%LPD*%
+G01*
+G04 #@! pcb-art,size_mm,88.400000,95.975000*
+M02*

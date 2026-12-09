@@ -1,0 +1,59 @@
+ISOLATED run mirror=D:\dsh\ws\pcb-art\out\corpus\02-lineart\_ws config=D:\dsh\ws\pcb-art\config-corpus-02-lineart.json
+
+=== s1_classify ===
+S1 shape 1560 x 1276  mm [49.0769, 60.0]
+  black       113652    5.71%
+  navy             0    0.00%
+  midblue          0    0.00%
+  white      1876908   94.29%
+  gold             0    0.00%
+  deepblue         0    0.00%
+  skin             0    0.00%
+  (细白高光改判亮蓝: 0 px)
+S1=PASS shape=1560x1276 mm=49.0769x60.0
+CACHE=MISS s1_classify key=655ca2f432e8d3f6 cold_run=0.500s stored=4 file(s)
+STAGE_TIME=s1_classify sec=0.500 cached=0 exit=0
+STAGE_WALL=s1_classify sec=0.63
+
+=== s2_binary ===
+S2=WARN no lanyard ring found; board will have no keychain hole
+S2=PASS dropped_cc=0 copper_grow=0.0px specks={'gold': 0, 'silk': 0, 'min_area_mm2': 0.05} none
+CACHE=MISS s2_binary key=c9dc5487f2ce4549 cold_run=17.280s stored=2 file(s)
+STAGE_TIME=s2_binary sec=17.280 cached=0 exit=0
+STAGE_WALL=s2_binary sec=17.40
+
+=== s3_art ===
+S3=PASS size=49.077x60.000mm smooth=6 tol_px=0.325 GKO=1r/4v GTL=0r/0v GTS=0r/0v GTO=8r/1339v GBL=1r/4v GBS=0r/0v GBO=0r/0v
+CACHE=MISS s3_art key=c5a74edc92711d7a cold_run=9.027s stored=1 file(s)
+STAGE_TIME=s3_art sec=9.027 cached=0 exit=0
+STAGE_WALL=s3_art sec=9.14
+
+=== s4_emit ===
+S4=PASS art.gko=289B art.gtl=187B art.gbl=292B art.gts=188B art.gbs=188B art.gto=31261B art.gbo=184B art.gtp=183B art.gbp=183B art-npth.drl=76B
+CACHE=MISS s4_emit key=00fa713a7b0e3791 cold_run=0.243s stored=12 file(s)
+STAGE_TIME=s4_emit sec=0.243 cached=0 exit=0
+STAGE_WALL=s4_emit sec=0.39
+
+=== s5_preview ===
+S5=PASS iou={'board': 0.94538, 'gold': 1.0, 'white': 0.99462, 'navy': 1.0, 'midblue': 0.0}
+CACHE=MISS s5_preview key=f49925e5f31fb7ac cold_run=5.135s stored=4 file(s)
+STAGE_TIME=s5_preview sec=5.135 cached=0 exit=0
+STAGE_WALL=s5_preview sec=5.27
+
+=== s6_dfm ===
+Traceback (most recent call last):
+  File "D:\dsh\ws\pcb-art\out\corpus\02-lineart\_ws\pcb-art\tools\s6_dfm.py", line 323, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "D:\dsh\ws\pcb-art\out\corpus\02-lineart\_ws\pcb-art\tools\s6_dfm.py", line 145, in main
+    cut_dia = float(lan.get("cut_dia_mm", 0.0))
+                    ^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'get'
+CACHE=MISS s6_dfm key=e8b5ae1b2caecdbb cold_run=0.714s stored=0 file(s)
+STAGE_TIME=s6_dfm sec=0.714 cached=0 exit=1
+STAGE_WALL=s6_dfm sec=0.86
+TIMING s4+s5+s6=6.52s (s4=0.39 s5=5.27 s6=0.86)
+TIMING total=33.70s stages=6
+
+STOPPED at s6_dfm (exit 1)
+ISOLATED harvest: out=D:\dsh\ws\pcb-art\out\corpus\02-lineart work=D:\dsh\ws\pcb-art\out\corpus\02-lineart\work exit=1

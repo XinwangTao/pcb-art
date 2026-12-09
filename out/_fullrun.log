@@ -1,0 +1,43 @@
+
+=== s1_classify ===
+S1 shape 3952 x 3536  mm [88.4, 98.8]
+  black      5689074   40.71%
+  navy       3319349   23.75%
+  midblue     606801    4.34%
+  white      2924390   20.93%
+  gold       1434658   10.27%
+S1=PASS shape=3952x3536 mm=88.4x98.8
+
+=== s2_binary ===
+S2=PASS dropped_cc=10 copper_grow=1.8px specks={'gold': 8, 'silk': 421, 'min_area_mm2': 0.05} ring=9.295mm hole=7.1mm wall=1.098mm (drawn 0.208mm)
+
+=== s3_art ===
+S3=PASS size=88.400x95.975mm GKO=2r/12388v GTL=365r/76404v GTS=206r/95938v GTO=326r/62290v GBL=162r/91228v GBS=0r/0v GBO=0r/0v
+
+=== s4_emit ===
+S4=PASS art.gko=280248B art.gtl=1761180B art.gbl=2092831B art.gts=2199365B art.gbs=188B art.gto=1436728B art.gbo=184B art.gtp=183B art.gbp=183B art-npth.drl=76B
+
+=== s5_preview ===
+S5=PASS iou={'board': 0.94786, 'gold': 0.83561, 'white': 0.72261, 'navy': 0.87892, 'midblue': 0.4995}
+
+=== s6_dfm ===
+  [ok  ] gko.one_piece      1 board piece(s) (must be 1)
+  [ok  ] gko.cutout_is_ring cutout 39.59 mm^2 vs ring 39.59 mm^2
+  [ok  ] gko.size           88.40 x 95.97 mm (fab tier is <=100x100)
+  [ok  ] gko.frame          bbox [0.0, 0.0, 88.4, 95.975] vs frame (0.0, 0.0, 88.4, 95.975)
+  [ok  ] edge.copper        min distance to board edge 3.606 mm (>= 0.25)
+  [ok  ] edge.maskopen      min distance to board edge 7.211 mm (>= 0.25)
+  [ok  ] edge.silk          min distance to board edge 8.062 mm (>= 0.25)
+  [ok  ] width.copper       narrowest feature 0.206 mm over 29 component(s) (>= 0.127); opening [29] comps 5480875->5477950 px
+  [ok  ] width.maskopen     narrowest feature 0.212 mm over 143 component(s) (>= 0.127); opening [143] comps 1706040->1703702 px
+  [ok  ] width.silk         narrowest feature 0.180 mm over 299 component(s) (>= 0.15); opening [299] comps 2241627->2237466 px
+  [ok  ] gap.copper         closing at 0.064 mm: 29 -> 29 component(s), 0 bridged
+  [ok  ] silk.to_mask       min silk-to-mask-opening 0.103 mm (>= 0.08)
+  [ok  ] gold.fragments     143 component(s), smallest 0.05688 mm^2 (min 0.05), 0 below
+  [ok  ] gold.on_copper     0 px of mask opening without copper under it
+  [ok  ] lanyard            hole 7.1mm wall 1.025mm (>= 1.0), gold cut 0px, 720/720 rays with material
+  [ok  ] layers.present     GKO/GTL/GTS/GTO all non-empty
+  [ok  ] backcopper         GBL solid pour 5772851 px
+S6=PASS 17/17 gates
+
+ALL STAGES GREEN - deliverables in pcb-art\out\

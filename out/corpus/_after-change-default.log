@@ -1,0 +1,69 @@
+
+=== s1_classify ===
+S1 shape 3952 x 3536  mm [88.4, 98.8]
+  black      5689074   40.71%
+  navy       3066492   21.94%
+  midblue    1012740    7.25%
+  white      2501410   17.90%
+  gold       1428459   10.22%
+  deepblue    252857    1.81%
+  skin         23240    0.17%
+  (细白高光改判亮蓝: 405,939 px)
+S1=PASS shape=3952x3536 mm=88.4x98.8
+CACHE=HIT s1_classify key=338bfcf9adf5e16d 4 file(s) restored exit=0 (hits=5)
+STAGE_TIME=s1_classify sec=14.178 cached=1
+STAGE_WALL=s1_classify sec=0.18
+
+=== s2_binary ===
+S2=PASS dropped_cc=10 copper_grow=3.0px specks={'gold': 18, 'silk': 1254, 'min_area_mm2': 0.05} ring=9.295mm hole=7.1mm wall=1.098mm (drawn 0.208mm)
+CACHE=HIT s2_binary key=84c94c4e53e435b9 2 file(s) restored exit=0 (hits=5)
+STAGE_TIME=s2_binary sec=487.307 cached=1
+STAGE_WALL=s2_binary sec=0.13
+
+=== s3_art ===
+  copper: 69 components, widening buckets 3, max grow 3 px, +11,206 px; silk budget 4.20 -> 7.20 px
+  GTS raster narrowest width 0.206 mm over 144 comp(s) (ok, min 0.127)
+  GTS clipped to finished GTL outline: removed 795 px; narrowest width over 133 comp(s) 0.158 mm (ok, min 0.127)
+S3=PASS size=88.400x95.975mm smooth=6 tol_px=0.500 GKO=2r/2087v GTL=649r/26404v GTS=198r/21854v GTO=230r/10417v GBL=190r/18690v GBS=0r/0v GBO=0r/0v
+CACHE=HIT s3_art key=f3ee2bb94f3ef159 1 file(s) restored exit=0 (hits=3)
+STAGE_TIME=s3_art sec=346.922 cached=1
+STAGE_WALL=s3_art sec=0.12
+
+=== s4_emit ===
+S4=PASS art.gko=47437B art.gtl=633235B art.gbl=434248B art.gts=506792B art.gbs=188B art.gto=246060B art.gbo=184B art.gtp=183B art.gbp=183B art-npth.drl=76B
+CACHE=HIT s4_emit key=77611878af7635f6 12 file(s) restored exit=0 (hits=5)
+STAGE_TIME=s4_emit sec=0.529 cached=1
+STAGE_WALL=s4_emit sec=0.14
+
+=== s5_preview ===
+S5=PASS iou={'board': 0.9481, 'gold': 0.89449, 'white': 0.77336, 'navy': 0.80457, 'midblue': 0.37829}
+CACHE=HIT s5_preview key=2088349725806722 4 file(s) restored exit=0 (hits=5)
+STAGE_TIME=s5_preview sec=12.856 cached=1
+STAGE_WALL=s5_preview sec=0.16
+
+=== s6_dfm ===
+  [ok  ] gko.one_piece      1 board piece(s) (must be 1)
+  [ok  ] gko.cutout_is_ring cutout 39.60 mm^2 vs ring 39.59 mm^2
+  [ok  ] gko.size           88.40 x 95.97 mm (fab tier is <=100x100)
+  [ok  ] gko.frame          bbox [0.0, 0.0, 88.4, 95.975] vs frame (0.0, 0.0, 88.4, 95.975)
+  [ok  ] edge.copper        min distance to board edge 7.211 mm (>= 0.25)
+  [ok  ] edge.maskopen      min distance to board edge 8.602 mm (>= 0.25)
+  [ok  ] edge.silk          min distance to board edge 18.788 mm (>= 0.25)
+  [ok  ] width.copper       narrowest feature 0.180 mm over 43 component(s) (>= 0.127); opening [43] comps 5237758->5235474 px
+  [ok  ] width.maskopen     narrowest feature 0.158 mm over 133 component(s) (>= 0.127); opening [133] comps 1443577->1441113 px
+  [ok  ] width.silk         narrowest feature 0.180 mm over 211 component(s) (>= 0.15); opening [211] comps 1969872->1966813 px
+  [ok  ] gap.copper         closing at 0.064 mm: 43 -> 43 component(s), 0 bridged
+  [ok  ] silk.to_mask       min silk-to-mask-opening 0.177 mm (>= 0.08)
+  [ok  ] gold.fragments     133 component(s), smallest 0.0525 mm^2 (min 0.05), 0 below
+  [ok  ] gold.on_copper     0 px of mask opening without copper under it
+  [ok  ] lanyard            hole 7.1mm wall 1.025mm (>= 1.0), gold cut 0px, 720/720 rays with material
+  [ok  ] layers.present     GKO/GTL/GTS/GTO all non-empty
+  [ok  ] backcopper         GBL solid pour 5937016 px
+S6=PASS 17/17 gates
+CACHE=HIT s6_dfm key=c0ef6981d7598684 1 file(s) restored exit=0 (hits=6)
+STAGE_TIME=s6_dfm sec=130.065 cached=1
+STAGE_WALL=s6_dfm sec=0.13
+TIMING s4+s5+s6=0.44s (s4=0.14 s5=0.16 s6=0.13)
+TIMING total=0.91s stages=6
+
+ALL STAGES GREEN - deliverables in pcb-art\out\

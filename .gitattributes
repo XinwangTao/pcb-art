@@ -1,0 +1,43 @@
+# 统一换行与文本判定。
+#
+# 为什么需要：本仓库的判据里有**逐字节 sha256 比对**（冷跑 vs 热跑 31/31 产物相同、
+# 「同一输入 → 逐字节相同的 Gerber」）。git 的 autocrlf 会在 checkout 时改文本换行，
+# 于是「同一个源文件」在不同机器上产生不同字节 —— 那不是判据错了，是版本控制
+# 在判据背后偷偷改了输入。
+#
+# 所以：**文本一律 LF 入库**（`text=auto eol=lf`），二进制显式标出来。
+
+* text=auto eol=lf
+
+# Python / 配置 / 文档
+*.py    text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.ps1   text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+
+# 二进制：绝不改字节
+*.jpg   binary
+*.jpeg  binary
+*.png   binary
+*.zip   binary
+*.npy   binary
+*.npz   binary
+*.drl   binary
+*.gbr   binary
+
+# Gerber / Excellon：ASCII 但**一个字节都不能动**（sha256 就是判据本身）
+*.gko   binary
+*.gtl   binary
+*.gbl   binary
+*.gts   binary
+*.gbs   binary
+*.gto   binary
+*.gbo   binary
+*.gtp   binary
+*.gbp   binary
+
+# LICENSE / NOTICE 会被 GitHub 的许可证识别器读，LF 是安全选择
+LICENSE    text eol=lf
+NOTICE.md  text eol=lf

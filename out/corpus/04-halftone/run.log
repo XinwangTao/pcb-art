@@ -1,0 +1,60 @@
+ISOLATED run mirror=D:\dsh\ws\pcb-art\out\corpus\04-halftone\_ws config=D:\dsh\ws\pcb-art\config-corpus-04-halftone.json
+
+=== s1_classify ===
+S1 shape 1276 x 1560  mm [60.0, 49.0769]
+  black           21    0.00%
+  navy        399420   20.07%
+  midblue    1283994   64.50%
+  white        52862    2.66%
+  gold             0    0.00%
+  deepblue    254263   12.77%
+  skin             0    0.00%
+  (细白高光改判亮蓝: 208,990 px)
+S1=PASS shape=1276x1560 mm=60.0x49.0769
+CACHE=MISS s1_classify key=d9716d2e649daa37 cold_run=1.515s stored=4 file(s)
+STAGE_TIME=s1_classify sec=1.515 cached=0 exit=0
+STAGE_WALL=s1_classify sec=1.66
+
+=== s2_binary ===
+S2=PASS dropped_cc=0 copper_grow=2.0px specks={'gold': 0, 'silk': 694, 'min_area_mm2': 0.05} none
+S2=WARN no lanyard ring found; board will have no keychain hole
+CACHE=MISS s2_binary key=7f9e620d2b6bea35 cold_run=17.353s stored=2 file(s)
+STAGE_TIME=s2_binary sec=17.353 cached=0 exit=0
+STAGE_WALL=s2_binary sec=17.50
+
+=== s3_art ===
+  copper: 1 components, widening buckets 1, max grow 1 px, +831 px; silk budget 2.90 -> 3.90 px
+S3=PASS size=60.000x49.077mm smooth=6 tol_px=0.325 GKO=1r/4v GTL=58r/583v GTS=0r/0v GTO=162r/4022v GBL=1r/4v GBS=0r/0v GBO=0r/0v
+CACHE=MISS s3_art key=f58d83ddbdebdeef cold_run=50.931s stored=1 file(s)
+STAGE_TIME=s3_art sec=50.931 cached=0 exit=0
+STAGE_WALL=s3_art sec=51.06
+
+=== s4_emit ===
+S4=PASS art.gko=289B art.gtl=16288B art.gbl=292B art.gts=188B art.gbs=188B art.gto=98218B art.gbo=184B art.gtp=183B art.gbp=183B art-npth.drl=76B
+CACHE=MISS s4_emit key=547fb1fe5cb29c65 cold_run=0.272s stored=12 file(s)
+STAGE_TIME=s4_emit sec=0.272 cached=0 exit=0
+STAGE_WALL=s4_emit sec=0.42
+
+=== s5_preview ===
+S5=PASS iou={'board': 0.99752, 'gold': 1.0, 'white': 0.35813, 'navy': 0.20964, 'midblue': 0.0}
+CACHE=MISS s5_preview key=fe6c1b8b74440e88 cold_run=3.364s stored=4 file(s)
+STAGE_TIME=s5_preview sec=3.364 cached=0 exit=0
+STAGE_WALL=s5_preview sec=3.52
+
+=== s6_dfm ===
+Traceback (most recent call last):
+  File "D:\dsh\ws\pcb-art\out\corpus\04-halftone\_ws\pcb-art\tools\s6_dfm.py", line 323, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "D:\dsh\ws\pcb-art\out\corpus\04-halftone\_ws\pcb-art\tools\s6_dfm.py", line 145, in main
+    cut_dia = float(lan.get("cut_dia_mm", 0.0))
+                    ^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'get'
+CACHE=MISS s6_dfm key=b0849e2d58418676 cold_run=0.749s stored=0 file(s)
+STAGE_TIME=s6_dfm sec=0.749 cached=0 exit=1
+STAGE_WALL=s6_dfm sec=0.87
+TIMING s4+s5+s6=4.81s (s4=0.42 s5=3.52 s6=0.87)
+TIMING total=75.03s stages=6
+
+STOPPED at s6_dfm (exit 1)
+ISOLATED harvest: out=D:\dsh\ws\pcb-art\out\corpus\04-halftone work=D:\dsh\ws\pcb-art\out\corpus\04-halftone\work exit=1

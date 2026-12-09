@@ -1,0 +1,311 @@
+{
+  "tool": "fabcheck",
+  "version": 1,
+  "dir": "D:\\dsh\\ws\\pcb-art\\out\\corpus\\04-halftone",
+  "run": null,
+  "verdict": "FAIL",
+  "exit": 1,
+  "summary": {
+    "blockers": 1,
+    "warnings": 1,
+    "notes": 13,
+    "passes": 4,
+    "line": "不能下单（decorative：按声明缺失 bom,pnp,netlist,board_pdf,testpoints,drill,steel_paste）：1 项阻断 / 1 项警告"
+  },
+  "blockers": [
+    {
+      "id": "gerber.mask.top.empty",
+      "level": "blocker",
+      "msg": "GTS 顶层阻焊 0 图元：所有焊盘都会被盖油，焊不上",
+      "fix": "顶层阻焊 0 图元 = 焊盘全被盖油，焊不上。查导出是否漏了 GTS。"
+    }
+  ],
+  "warnings": [
+    {
+      "id": "run.missing",
+      "level": "warn",
+      "msg": "_run.json 缺失：无法核对\"本次实际生效\"的板框（自愈会放大板框，设计文件里的原值不可信）"
+    }
+  ],
+  "notes": [
+    {
+      "id": "scope.electrical",
+      "level": "note",
+      "msg": "本闸门**不查**电气间距 / 短路 / 网表连通性 —— 那三件由 EDA 的 DRC 与独立复核 scripts/verify-drc.js 负责。本文件的 PASS 只表示「产物本身可制造」；若需下单，请同时看 DRC 与独立复核的结论"
+    },
+    {
+      "id": "gerber.layer.empty",
+      "level": "note",
+      "msg": "GTS 是 0 图元层（只有文件头，188 字节）",
+      "evidence": {
+        "d01": 0,
+        "d03": 0
+      }
+    },
+    {
+      "id": "gerber.layer.empty",
+      "level": "note",
+      "msg": "GBS 是 0 图元层（只有文件头，188 字节）",
+      "evidence": {
+        "d01": 0,
+        "d03": 0
+      }
+    },
+    {
+      "id": "gerber.layer.empty",
+      "level": "note",
+      "msg": "GBO 是 0 图元层（只有文件头，184 字节）",
+      "evidence": {
+        "d01": 0,
+        "d03": 0
+      }
+    },
+    {
+      "id": "gerber.mask.bottom.empty",
+      "level": "note",
+      "msg": "GBS 底层阻焊 0 图元（全贴装顶面且无插件孔，属正常）"
+    },
+    {
+      "id": "gerber.silk.bottom.empty",
+      "level": "note",
+      "msg": "GBO 底层丝印 0 图元（全是顶面器件，属正常）"
+    },
+    {
+      "id": "declared.absent.bom",
+      "level": "note",
+      "msg": "按 board-manifest 声明缺失：bom（BOM.xlsx） 按板类不需要 —— **这是声明的缺失，不是漏检**；已抑制 1 条对应阻断（file.missing）",
+      "evidence": {
+        "declaredAbsent": "bom",
+        "suppressedBlockers": [
+          "file.missing"
+        ],
+        "suppressedNotes": []
+      }
+    },
+    {
+      "id": "declared.absent.pnp",
+      "level": "note",
+      "msg": "按 board-manifest 声明缺失：pnp（PnP.csv） 按板类不需要 —— **这是声明的缺失，不是漏检**；已抑制 1 条对应阻断（file.missing）",
+      "evidence": {
+        "declaredAbsent": "pnp",
+        "suppressedBlockers": [
+          "file.missing"
+        ],
+        "suppressedNotes": []
+      }
+    },
+    {
+      "id": "declared.absent.netlist",
+      "level": "note",
+      "msg": "按 board-manifest 声明缺失：netlist（Netlist.json） 按板类不需要 —— **这是声明的缺失，不是漏检**；已抑制 1 条对应阻断（file.missing）",
+      "evidence": {
+        "declaredAbsent": "netlist",
+        "suppressedBlockers": [
+          "file.missing"
+        ],
+        "suppressedNotes": []
+      }
+    },
+    {
+      "id": "declared.absent.board_pdf",
+      "level": "note",
+      "msg": "按 board-manifest 声明缺失：board_pdf（Board.pdf） 按板类不需要 —— **这是声明的缺失，不是漏检**；已抑制 1 条对应阻断（file.missing）",
+      "evidence": {
+        "declaredAbsent": "board_pdf",
+        "suppressedBlockers": [
+          "file.missing"
+        ],
+        "suppressedNotes": []
+      }
+    },
+    {
+      "id": "declared.absent.testpoints",
+      "level": "note",
+      "msg": "按 board-manifest 声明缺失：testpoints（TestPoints.csv / TestPoints.xlsx） 按板类不需要 —— **这是声明的缺失，不是漏检**；已抑制 1 条对应阻断（file.missing）",
+      "evidence": {
+        "declaredAbsent": "testpoints",
+        "suppressedBlockers": [
+          "file.missing"
+        ],
+        "suppressedNotes": []
+      }
+    },
+    {
+      "id": "declared.absent.drill",
+      "level": "note",
+      "msg": "按 board-manifest 声明缺失：drill 按板类不需要 —— **这是声明的缺失，不是漏检**；已抑制 1 条对应阻断（drill.empty）",
+      "evidence": {
+        "declaredAbsent": "drill",
+        "suppressedBlockers": [
+          "drill.empty"
+        ],
+        "suppressedNotes": []
+      }
+    },
+    {
+      "id": "declared.absent.steel_paste",
+      "level": "note",
+      "msg": "按 board-manifest 声明缺失：steel_paste 按板类不需要 —— **这是声明的缺失，不是漏检**；本就没有对应的阻断项",
+      "evidence": {
+        "declaredAbsent": "steel_paste",
+        "suppressedBlockers": [],
+        "suppressedNotes": [
+          "gerber.layer.empty"
+        ]
+      }
+    }
+  ],
+  "passes": [
+    {
+      "id": "gerber.outline",
+      "level": "pass",
+      "msg": "GKO 闭合，1 个轮廓（4 段 D01），尺寸 59.98×49.06mm"
+    },
+    {
+      "id": "gerber.copper",
+      "level": "pass",
+      "msg": "GTL 583 线/0 焊盘, GBL 4 线/0 焊盘"
+    },
+    {
+      "id": "drill.unique",
+      "level": "pass",
+      "msg": "钻孔无重复：0 孔 / 0 种孔径"
+    },
+    {
+      "id": "gerber.silk.top",
+      "level": "pass",
+      "msg": "GTO 顶层丝印 4184 图元"
+    }
+  ],
+  "facts": {
+    "dir": "D:\\dsh\\ws\\pcb-art\\out\\corpus\\04-halftone",
+    "files": {
+      "Gerber.zip": 37105
+    },
+    "board": {
+      "minX": 0.009,
+      "maxX": 59.991,
+      "minY": 0.009,
+      "maxY": 49.068,
+      "w": 59.983,
+      "h": 49.059,
+      "src": "GKO"
+    },
+    "drcSelfReport": {
+      "leaves": null,
+      "passed": null
+    },
+    "gerberFiles": [
+      "art-npth.drl",
+      "art.gbl",
+      "art.gbo",
+      "art.gbp",
+      "art.gbs",
+      "art.gko",
+      "art.gtl",
+      "art.gto",
+      "art.gtp",
+      "art.gts"
+    ],
+    "layers": {
+      "GTL": {
+        "d01": 583,
+        "d02": 58,
+        "d03": 0,
+        "regions": 58,
+        "elems": 641,
+        "bytes": 16288
+      },
+      "GBL": {
+        "d01": 4,
+        "d02": 1,
+        "d03": 0,
+        "regions": 1,
+        "elems": 5,
+        "bytes": 292
+      },
+      "GTS": {
+        "d01": 0,
+        "d02": 0,
+        "d03": 0,
+        "regions": 0,
+        "elems": 0,
+        "bytes": 188
+      },
+      "GBS": {
+        "d01": 0,
+        "d02": 0,
+        "d03": 0,
+        "regions": 0,
+        "elems": 0,
+        "bytes": 188
+      },
+      "GTP": {
+        "d01": 0,
+        "d02": 0,
+        "d03": 0,
+        "regions": 0,
+        "elems": 0,
+        "bytes": 183
+      },
+      "GTO": {
+        "d01": 4022,
+        "d02": 162,
+        "d03": 0,
+        "regions": 162,
+        "elems": 4184,
+        "bytes": 98218
+      },
+      "GBO": {
+        "d01": 0,
+        "d02": 0,
+        "d03": 0,
+        "regions": 0,
+        "elems": 0,
+        "bytes": 184
+      }
+    },
+    "drill": {
+      "files": [
+        {
+          "name": "art-npth.drl",
+          "kind": "NPTH",
+          "holes": 0,
+          "tools": []
+        }
+      ],
+      "declared": 0,
+      "unique": 0,
+      "byDia": [],
+      "duplicateHoles": 0,
+      "slots": [],
+      "slotCount": 0
+    },
+    "netlist": {
+      "components": null,
+      "designators": null,
+      "present": false
+    },
+    "maskSilk": {
+      "GTS": 0,
+      "GBS": 0,
+      "GTO": 4184,
+      "GBO": 0,
+      "bottomParts": 0
+    },
+    "boardManifest": {
+      "boardClass": "decorative",
+      "declaredAbsent": [
+        "bom",
+        "pnp",
+        "netlist",
+        "board_pdf",
+        "testpoints",
+        "drill",
+        "steel_paste"
+      ],
+      "source": "board-manifest.json",
+      "sha256_12": "a04a49e5dc49"
+    }
+  }
+}

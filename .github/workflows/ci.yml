@@ -1,0 +1,118 @@
+# pcb-art · CI —— 「新克隆的人跑一条命令就能知道仓库是好的」这件事，在 CI 上自动化。
+#
+# 三道关，顺序是有意的（便宜的在前，失败得快）：
+#   1. tests/repo_check.py   仓库自身健不健康（大文件 / 该忽略没忽略 / 密钥 /
+#                            必需文件 / 语料完整性 / cache.py 的 code_deps 覆盖率）。
+#                            纯标准库，秒级。
+#   2. tests/run_tests.ps1   九组断言测试（几何不变量、缓存键、配色、度量、
+#                            轮廓、平滑、杂点、geo 原语、Gerber 往返）。
+#   3. 汇总                  两个 job 各自独立，Windows 与 Linux 都要绿。
+#
+# **不在 CI 里跑全链（run.ps1）**，这是故意的，不是漏了：
+#   * 全链是 s1→s6 的 6 段重活，冷跑实测 ~16 分钟，还要求本机能跑 EDA 之外
+#     的一堆东西；它属于「本地手动验证」，不属于「每次 push 都要付的税」。
+#   * CI 的价值是**快速回归**：一条命令 1 分钟内回答「这个仓库还是好的吗」。
+#     把 16 分钟塞进来，结果就是没人愿意等、于是没人看。
+#   * 全链的产物（out/gerber/*、out/preview/*）本来就不入库（见 .gitignore），
+#     CI 里重算它们也没有可提交的东西。
+#   本地要跑全链：pwsh -NoProfile -File run.ps1（热跑 0.87 s，冷跑 ~16 min）。
+#
+# 为什么 ubuntu 上可能退回 python 版 runner：
+#   GitHub 的 ubuntu-latest 镜像**自带 pwsh**，但这不是可以依赖的承诺 —— 镜像
+#   内容会变，极端情况下也可能被精简。tests/run_tests.ps1 只是一层「找 python
+#   再交给 tests/run_tests.py」的薄包装，测试表只有 run_tests.py 一份，所以退回
+#   去跑 py 得到的是**同一套 suite、同一个退出码**，不是降级验证。Windows job
+#   坚持走 ps1，是因为开发者日常用的就是它，这条路径必须每次都被 CI 走一遍。
+#
+# 退出码语义（两个 runner 一致）：
+#   0 = 全绿；1 = 有失败；3 = 有 SKIP（缺依赖/缺文件，没测全，不算通过）；
+#   2 = 环境问题（没有可用 python / 版本太低）。1、2、3 都会让 job 红。
+name: tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # 测试要确定性：不让 numpy/BLAS 因为线程数不同而改变浮点归约顺序
+  OMP_NUM_THREADS: "1"
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  # ------------------------------------------------------------------ Windows
+  # 本仓库的主开发平台。pwsh 是 Windows runner 上的默认 shell，直接走 ps1。
+  windows:
+    name: windows-latest / pwsh
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          # 不启用 `cache: pip`：setup-python 的 pip 缓存需要一个依赖清单
+          # （requirements.txt / pyproject.toml）来做 key，本仓库没有 —— 依赖只有
+          # numpy + pillow 两个，装一次几秒钟，配个不存在的缓存反而会让 job 直接红。
+
+      - name: Install deps (numpy + pillow, no scipy, no network at test time)
+        run: python -m pip install --upgrade pip numpy pillow
+
+      - name: Python version (both runners care about >= 3.9)
+        run: python -c "import sys, numpy, PIL; print(sys.version); print('numpy', numpy.__version__, 'pillow', PIL.__version__)"
+
+      # 仓库自检：红就说明「别人 clone 下来会踩坑」，与测试是否全绿无关
+      - name: Repo self-check (large files / ignores / secrets / required files / corpus / code_deps)
+        run: python tests/repo_check.py
+
+      # 显式 -NoProfile -File：不依赖 runner 的 shell 配置与 ExecutionPolicy 漂移。
+      # -StrictSideEffects：runner 上不会有别的进程写 work\ / out\gerber\，所以
+      # 「测试期间这两个目录变了」在 CI 里必然是测试自己的副作用 → 判红。
+      - name: Test suites
+        run: pwsh -NoProfile -File ./tests/run_tests.ps1 -StrictSideEffects
+
+  # -------------------------------------------------------------------- Linux
+  # python 部分是跨平台的（纯 numpy/PIL，没有 Windows API），所以第二平台是要的：
+  # 它会抓出「只在 Windows 上成立」的路径/换行/大小写假设。语料逐字节 sha256 那条
+  # 判据尤其需要这个 —— .gitattributes 把文本统一成 LF，别的机器 checkout 后
+  # 字节必须一致。
+  ubuntu:
+    name: ubuntu-latest / python
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          # 同 Windows job：不启用 pip 缓存（没有 requirements.txt，启用会让 job 红）
+
+      - name: Install deps (numpy + pillow, no scipy, no network at test time)
+        run: python -m pip install --upgrade pip numpy pillow
+
+      - name: Python version (both runners care about >= 3.9)
+        run: python -c "import sys, numpy, PIL; print(sys.version); print('numpy', numpy.__version__, 'pillow', PIL.__version__)"
+
+      - name: Repo self-check (large files / ignores / secrets / required files / corpus / code_deps)
+        run: python tests/repo_check.py
+
+      # pwsh 在 ubuntu-latest 上通常自带；没有就退回 python runner（同一套 suite）。
+      # 见文件头「为什么 ubuntu 上可能退回 python 版 runner」。
+      - name: Test suites (pwsh if present, else cross-platform python runner)
+        shell: bash
+        run: |
+          set -o pipefail
+          if command -v pwsh >/dev/null 2>&1; then
+            echo "using pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion')"
+            pwsh -NoProfile -File ./tests/run_tests.ps1 -StrictSideEffects
+          else
+            echo "::notice::pwsh not found on this runner; falling back to tests/run_tests.py (same suite table, same exit codes)"
+            python ./tests/run_tests.py --strict-side-effects
+          fi
