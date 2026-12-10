@@ -32,7 +32,7 @@ import geo
 
 __all__ = ["detect_image_mode", "lineart_silhouette", "halftone_feasibility"]
 
-MODES = ("fullcolor", "lineart", "flat", "halftone")
+MODES = ("fullcolor", "lineart", "flat", "halftone", "tonal")
 
 
 def _gray(rgb):
@@ -186,6 +186,35 @@ def detect_image_mode(rgb, cls_map=None, max_side=1024):
         "flat": "前 6 色 >90% 且单色 >30%，无纯白底",
         "fullcolor": "其余（按五类语义处理）",
     }[mode]
+
+    # ---- tonal_hint：连续调（照片级渲染）的**建议**，不改 mode ----------
+    # 为什么不直接判 tonal：把「照片 vs 插画」做成自动判别，误判代价不对称 ——
+    # 误判成 fullcolor 只是「按五类语义处理」（信息少但不会错）；
+    # 误判成 tonal 会把扁平插画抖成麻点（画面直接坏掉）。
+    # 所以检测器只**给建议**，由 cfg `imageMode:"tonal"` 显式启用。
+    #
+    # 判据（6 张真实样本上实测，只在小黄人上触发，基准/四图全不打中）：
+    #   · 明度量化层级 >= 24（连续调的特征；02-lineart=2、03-saturated=5 被排除）
+    #   · 相邻像素平均差 < 3.0（渐变平滑；04-halftone=18.0 被排除）
+    #   · 中间调占比 > 0.35（主体有大量中间调；基准=0.152 被排除）
+    _subj = ~((g > 228.0) & (s < 0.12))
+    if not _subj.any():
+        _subj = np.ones_like(g, bool)
+    _L = g[_subj]
+    _lv = int(len(np.unique((_L // 8).astype(int))))
+    _grad = float(np.abs(np.diff(g, axis=0)).mean()) if g.shape[0] > 1 else 0.0
+    _mid = float((( _L > 70.0) & (_L < 200.0)).mean())
+    _hint = bool(_lv >= 24 and _grad < 3.0 and _mid > 0.35)
+    ev["tonal_hint"] = {
+        "suggest": _hint,
+        "luma_levels": _lv,
+        "mean_abs_grad": round(_grad, 2),
+        "mid_tone_share": round(_mid, 3),
+        "criteria": "levels>=24 and mean_abs_grad<3.0 and mid_tone_share>0.35",
+        "note": ("这张图是连续调（照片级渲染），五类语义只会用它的一两种颜色。"
+                 "若要保留明暗，设 cfg imageMode=\"tonal\"（明度→铜密度 + 梯度脊线）。"
+                 ) if _hint else "非连续调，按当前 mode 即可",
+    }
     return mode, ev
 
 
