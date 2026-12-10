@@ -1,0 +1,103 @@
+{
+  "_readme": "PCB 艺术板生成器配置（语料 04-halftone）。几何参数沿用 config.json，设计栅格降到 26 px/mm（24–30 区间）以便快速评估 s1。",
+  "source": "pcb-art/tests/corpus/04-halftone.png",
+  "crop": {
+    "x0": 0,
+    "y0": 0,
+    "x1": 1100,
+    "y1": 900
+  },
+  "palette": {
+    "black": [
+      0,
+      0,
+      0
+    ],
+    "deepblue": [
+      8,
+      34,
+      92
+    ],
+    "midblue": [
+      0,
+      84,
+      164
+    ],
+    "white": [
+      250,
+      253,
+      250
+    ],
+    "gold": [
+      176,
+      148,
+      70
+    ]
+  },
+  "mm_per_px": 0.05454545,
+  "board_margin_mm": 0.5,
+  "work_px_per_mm": 26,
+  "render_px_per_mm": 30,
+  "dfm_px_per_mm": 40,
+  "rules": {
+    "min_feature_mm": 0.127,
+    "target_copper_mm": 0.19,
+    "edge_clear_mm": 0.25,
+    "mask_expand_mm": 0.03,
+    "silk_min_mm": 0.15,
+    "silk_to_mask_mm": 0.08,
+    "silk_to_edge_mm": 0.2,
+    "simplify_tol_mm": 0.0125,
+    "min_area_mm2": 0.05,
+    "gold_thin_max_halfwidth_px": 4.0,
+    "trace_smooth_iters": 6,
+    "copper_widen_target_mm": 0.127
+  },
+  "lanyard": {
+    "drill_mm": 2.5,
+    "min_wall_mm": 1.0
+  },
+  "render_colors": {
+    "soldermask_blue": [
+      7,
+      86,
+      158
+    ],
+    "soldermask_blue_over_copper": [
+      3,
+      39,
+      96
+    ],
+    "soldermask_blue_deep": [
+      2,
+      24,
+      62
+    ],
+    "copper_gold": [
+      167,
+      154,
+      91
+    ],
+    "silk_white": [
+      252,
+      253,
+      249
+    ],
+    "background": [
+      0,
+      0,
+      0
+    ],
+    "soldermask_skin": [
+      245,
+      206,
+      192
+    ]
+  },
+  "render_supersample": 2,
+  "_readme_auto": "在 legacy 副本上只加 imageMode:auto + specks:auto，用于与 config-corpus-*.json 做 A/B；其余键逐字节相同",
+  "imageMode": "auto",
+  "specks": {
+    "policy": "auto"
+  }
+}
