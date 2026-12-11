@@ -11,7 +11,13 @@
 上游技能 `pcb-art-board`（hdykyyy）已装进 DSH user 级技能目录，配独立 venv（含 cv2/shapely），
 **无需重启 DSH 即被识别**（本会话技能目录里已出现 `pcb-art-board`，由 `skill-filesystem` watcher 实时拾取）；
 几何链已用真实图跑通并产出 `polys.json` + `preview.png`；嘉立创 EDA CLI 通道自检 `connected/versionMatch/resultChannel` 三项全 true。
-**唯一硬坑**：本机 OpenCV 5.1 打不开含中文的路径（工作区路径带「陶鑫旺」），已给出不改上游代码的 ASCII junction 变通。
+
+**唯一硬坑（已修，不是待办）**：本机 OpenCV 打不开含中文的路径（工作区路径带「陶鑫旺」）。
+首轮部署只给了「建 ASCII junction」的变通，那是**绕路**不是修复 —— 用户每次都要记得建别名，
+忘一次就得到一句误导性的「读不到图片」。现已改为代码级修复：新增 `scripts/cjk_io.py`
+（进程内把 `cv2.imread/imwrite` 换成 `np.fromfile/tofile + cv2.imdecode/imencode`），
+并在 4 个受影响脚本各加一行 `import cjk_io`。**中文路径端到端已实测跑通**（见 §4.3）。
+详见同目录 §11。
 
 ---
 

@@ -16,9 +16,80 @@
 
 | | |
 |---|---|
-| ✅ **它真的能做到** | 单面板 `source.jpg` 全链绿：`S6=PASS 17/17`（`out/_fullrun.log:41`），板 **88.40 × 95.975 mm**（`out/_fullrun.log:26`、`out/report.md:17`）；热跑 **0.96 s**、6/6 `CACHE=HIT`（`out/_probe/dfm-fix/run-final-cached.log:67`）；第三方闸门 `pcb-auto/scripts/fabcheck.js` 对本仓库 `out/` 退 **0 / 0 阻断 / 1 警告**（`out/board-manifest.json`、`docs/IMAGE2PCB.md` §6） |
-| ⚠️ **它现在做不到** | **泛化未证明**：四图语料 **0/4 全链绿**（26 px/mm），其中 `01-source` 是全绿（17/17）**在基准 40 px/mm 下**；4 张里只有基准图那一类（1/4）是真正可行的一类，`02`/`04` 是真实不可制造、`03` 的板形不存在（`out/CORPUS-REPORT.md` §3、§5、§11）；换一张不同构图的插画，分色阈值与背景模型就失效 |
+| ✅ **它跑得通，基准板现在达标（2026-12-11 修几何后）** | 单面板 `source.jpg` 六段全链跑通（冷跑 **901.12 s**、`S6=PASS 17/17`、`exit 0`，`_reports/artpcb/work/task22-base-run.log:67,72`），板 **89.400 × 96.475 mm**（`work/s6_dfm.json` 的 `gko.size`、`out/preview/metrics.json`）；`edge.copper / maskopen / silk = 0.2828 / 0.3182 / 0.4697 mm`（规则 0.25）。第三方闸门 `pcb-auto/scripts/fabcheck.js` 对本仓库 `out/` 退 **0 / 0 阻断 / 1 警告**（`out/board-manifest.json`、`docs/IMAGE2PCB.md` §6）。**但这个 17/17 错过两次**：`as-of 2026-12-09` 的 `PASS 17/17` 是 `edge.*` 量具假绿；2026-12-11 先修量具（变 `FAIL 3/17`、真值 0.0250），再修几何才变回 `PASS 17/17` —— 三阶段见 `AGENTS.md` §工艺下限 · 量具自身也是判据 |
+| ⚠️ **它现在做不到** | **泛化未证明**：四图语料 **0/4 全链绿**（26 px/mm，`as-of 2026-12-09`，**未按修好后的量具与几何复跑** —— 那些 `edge.*` 结论仍是阶段①口径）；4 张里只有基准图那一类（1/4）是真正可行的一类，`02`/`04` 是真实不可制造、`03` 的板形不存在（`out/CORPUS-REPORT.md` §3、§5、§11）；换一张不同构图的插画，分色阈值与背景模型就失效 |
 | 🚫 **它不主张** | **没有任何一块板被真正制造过**；板上没有元器件、没有网络、没有电气功能，铜是**装饰性导体**（`out/report.md` §6、`docs/IMAGE2PCB.md` §6） |
+
+---
+
+## 真实案例：舞狮鲸娘（880×1280 深蓝全出血底 → 72.2 × 92.325 mm）
+
+一张四边无边框的深蓝底插画，六段全链产出一块 72.2 × 92.325 mm 的单件板（`as-of 2026-12-11` 修几何后；
+修前 71.20 × 91.325 mm）—— **但它的板形是裁剪矩形，不是角色剪影**：深蓝底被分进 NAVY（= 铜），
+`s2_report.body.body_area_px = 729,118` 正好是整幅 crop 的 `754 × 967`，于是 `board = dilate(art, 0.5 mm)`
+出来就是矩形（`GKO` 1 环 / 32 顶点 / 6666.09 mm² ≈ 外框 6665.87 mm²）。修几何只把板边余量让了出来，
+**没有修剪影**。这个案例现在是仓库的
+**异色底板回归基线**：配置 [`examples/whale-lion/config.json`](examples/whale-lion/config.json)、
+机器可读期望值 [`examples/whale-lion/EXPECTED.json`](examples/whale-lion/EXPECTED.json)、
+逐项说明 [`examples/whale-lion/README.md`](examples/whale-lion/README.md)。
+
+![舞狮鲸娘板（s5 从 Gerber 回读渲染；成品模拟，不是实物照片）](examples/whale-lion/preview/render_front.png)
+
+| 项 | 值 |
+|---|---|
+| 源图 | 880×1280 全出血深蓝底插画，四边无边框 |
+| 板 | **72.2 × 92.325 mm** 单件板，双面（GBL 实心铺铜 7.16 M px，`s6` 的 `backcopper` 门）。**板形是矩形，不是剪影**，见下一行 |
+| 板形 | **矩形**（`GKO` 1 环 / 32 顶点 / 6666.09 mm² ≈ 外框面积 6665.87 mm²）：`s1` 把深蓝底判成 NAVY（= 铜），`art` = 整幅 crop ⇒ `dilate(art, 0.5 mm)` 就是矩形。所以 `board IoU 0.99996` 是**定义上的必然**，不是剪影准确度（修几何前后都如此，0.99964 → 0.99996 只是板变大） |
+| 板框 IoU | **0.99996**（`_reports/artpcb/work/pcbart3-out/preview/metrics.json` 的 `iou.board`；修几何前 0.99964） |
+| s1 分类 | 默认 `gold_chroma=20`（修前）：navy 52.71%（铜）/ white 27.68% / gold **0.03%** / black 1.67%；改 `adaptive_lab` + `gold_chroma=8.0`（修后）：navy 59.58%（铜）/ gold **23.86%** / white 7.92% / midblue 8.64% |
+| 色层 IoU（修后） | gold **0.93916** / white 0.79434 / navy 0.88137 / midblue 0.48174（修几何前 0.93922 / 0.79449 / 0.91585 / 0.61518；navy/midblue 的下降与板长大 2.51% 同源，见下第 5 条） |
+| S6 | **`PASS 15/17`**（15 passed + 2 `DECLARED-ABSENT`：`gko.cutout_is_ring`、`lanyard` 按 `lanyard.enabled=false` 声明缺失；`n/a` 留在分母、**不计通过**）。`edge.copper / maskopen / silk = 0.5006 / 1.300 / 0.550 mm`（规则 0.25）。**「按给定判据通过」≠「这块板被验证过」** |
+| 全链 | 冷跑 **807.59 s**、`exit 0`、`S6=PASS 15/17`（`_reports/artpcb/work/task22-whale-run.log:70,75`）。同一条链在阶段②（只修量具）是 `FAIL 2/17`、阶段①（量具假绿）是 `PASS 15/17` —— 三个读数都要带阶段引用 |
+
+这个案例解决了什么（五条都给机制）：
+
+1. **深色全出血底的能量出主体 bbox（但板框没用它）**（**仓库既有能力，不是本次新增**）：`tools/bgmodel.py::border_connected_background()`
+   用边框种子色 + 连通域判背景，`subject_from_bg` 给出主体掩膜 —— 实测 bg **49.57%** / subj **48.84%**、
+   bbox `(35,176,775,1128)` = 741×953，与独立口径（二次曲面背景 + `dev>45` 逐像素）的 737×951 差 ≤4 px。
+   **但这只证明 `bgmodel` 量得准，不证明板框用了它**：`s2` 的板框取自 `s1` 前景 `art`，本图的 `art` = 整幅
+   crop ⇒ 成品板是矩形（见上表「板形」行）。**这条差距在本仓仍未修**，`examples/whale-lion/EXPECTED.json`
+   的 `open_issues.board.silhouette` 仍是 open。
+2. **浅暖色进不了沉金，根因是 `gold_chroma` 默认值太严**：默认 `20` 对奶油 `#F2E7D2`
+   （L\*91.86 / b\*+9.42，chroma 9.42）**失明**，GOLD 类 0 像素 ⇒ gold IoU 0.1758。
+   改 `paletteMode=adaptive_lab` + `adaptive.gold_chroma: 8.0`（8.0 落在实测空隙 `(6.79, 9.42)` 内，
+   基准板上 Δgold=0.0000）后 gold IoU **0.1758 → 0.93922**（修几何后 0.93916）、s1 的 gold 占比 0.03% → 23.86%。
+3. **`classify_anchored()` 收不到配置是真接口缺口**：它此前把判据写死，调用方给对了色板也分不对；
+   现在接受 `config=None` 并原样透传给 `map_clusters()`，同时回传 `class` / `class_shares`
+   （`tools/palette.py`，纯增量，该模块 selftest 16 → 20 条）。
+4. **`edge.*` 三门曾把「没量到」判成「通过」**（**2026-12-11 已修**，这是**阶段①②**）：两个错叠在一起 ——
+   ① `geo.edt()` 在 board 覆盖整幅栅格时没有 False 像素、返回哨兵 `1e9`，闸门 `d >= 0.25` 于是恒真 ——
+   这块板三门的读数都是 `1000000000.000 mm`；② `edt` 返回的是**像素**却直接与**毫米**规则比，
+   判据被放宽 `px_per_mm` = **40×**。真值（阶段②，只修量具、还没修几何）：板边 1 px 环上有 12,998 个铜像素，
+   `edge.copper` **0.0250 mm**、`edge.silk` **0.0250 mm**（规则 0.25）⇒ `S6=FAIL 2/17`。
+   判据：拿到哨兵必须判 FAIL / 未量到，永远不能判 PASS；`value_mm` 必须真的是毫米。
+   钉住它的是 `tests/test_s6_edge_sentinel.py`（7 条），`AGENTS.md` §工艺下限 · 量具自身也是判据。
+5. **`edge.*` 变绿靠的是几何，不是阈值**（**2026-12-11 同日最后一笔，阶段③**）：阶段②那两条真红说明
+   问题不在判据而在板边 —— `board = dilate(art, 0.5 mm)` 被栅格框裁掉，四边全出血时留边塌成 0。两处改动：
+   ① `tools/s2_binary.py:591` 先 `pad` 出 `ceil(margin_px)+2` 再 `dilate`（`:614`）—— **这块板三门全靠它**
+   （`0.0250 → 0.5006 / 1.300 / 0.550`，s3 的 `_clamp` 零裁剪）；② `tools/s3_art.py:221-241` 的 `_clamp()`
+   把成品夹到 `erode(board, edge_px)` 内（基准板靠它收口，这块板没触发）。代价：外框
+   **71.20 × 91.325 → 72.2 × 92.325 mm**（+1.0 × +1.0 mm，面积 +2.51%），仍在 ≤100×100 mm 档内。
+   阈值 `edge_clear_mm = 0.25` 与 `min_feature_mm = 0.127` **全程一个都没动**。三阶段表见 `AGENTS.md`。
+
+**与第三方 skill `pcb-art-board` 的关系。** 那是**另一条独立实现**（不在本仓），同一张图也做出来了，
+并且能直接写进嘉立创 EDA 专业版（48/48 图元、DRC 0、金区 30.2%）。两者价值不同：`pcb-art` 的是
+**闸门与可复现**（17 门 DFM、内容寻址缓存、逐层 IoU 对账），`pcb-art-board` 的是**直写 EDA 的通道**。
+两边尺寸对得上：**71.0 × 91.24 mm** vs **72.2 × 92.325 mm**（差 1.2 × 1.1 mm —— 板边余量口径不同：
+本仓 2026-12-11 修几何后把 0.5 mm 边距真的让了出来，外框各向 +1 mm）。
+注意：这张图在 `pcb-art` 侧现在是 `S6=PASS 15/17`（2 门声明缺失）、`edge.copper 0.5006` /
+`edge.maskopen 1.300` / `edge.silk 0.550 mm`（2026-12-11 修几何后；只修量具、未修几何时是
+`0.0250 / 0.8000 / 0.0250`、`FAIL 2/17`）。
+**「按给定判据通过」不等于「这块板被验证过」** —— 它没有被制造过，两份实现的外框策略也不同，
+别把 `15/17` 当成跨实现的共识。
+
+```powershell
+pwsh -NoProfile -File run.ps1 -Config examples/whale-lion/config.json -OutDir out/whale -WorkDir work/whale
+```
 
 ---
 
@@ -82,13 +153,13 @@ work/        s1_classmap.npy / s2_masks.npz / s3_geo.json / s4_emit.json / s6_df
 
 | 能力 | 读数 | 出处 |
 |---|---|---|
-| 单面板全链跑通 | `S6=PASS 17/17 gates`，退出码 0 | `out/_fullrun.log:41`、`out/_probe/dfm-fix/run-final-cached.log:62` |
-| 板尺寸落在最便宜档 | **88.40 × 95.975 mm**（嘉立创 ≤100×100 mm 档） | `out/_fullrun.log:26`、`out/report.md:17` |
-| 原图还原度（IoU） | board **0.9481** / gold **0.89449** / white **0.77336** / navy **0.80457** / midblue **0.37829** | `out/preview/metrics.json` 的 `iou` 块 |
-| 工艺下限 | 铜 0.180 mm、开窗 0.158 mm、丝印 0.180 mm（下限 0.127 / 0.127 / 0.15） | `out/_probe/dfm-fix/run-final-cached.log:52-54` |
-| 丝印离开窗 | 0.177 mm（下限 0.08） | 同上 `:56` |
-| 挂环 | 孔 ⌀7.1 mm、环壁 1.025 mm（下限 1.0）、720/720 条射线有材料 | 同上 `:59` |
-| 铜间距 | 43 → 43 连通域、**0 处桥接** | 同上 `:55` |
+| 单面板全链跑通且达标 | 六段全部跑完、`exit 0`、**`S6=PASS 17/17`**（2026-12-11 修几何后；阶段② 只修量具时是 `FAIL 3/17`，阶段① 的 `PASS 17/17` 是假绿）；`edge 0.2828 / 0.3182 / 0.4697 mm` | `work/s6_dfm.json`、`_reports/artpcb/work/task22-base-run.log:67`；历史 `out/_probe/dfm-fix/run-final-cached.log:62`（as-of 2026-12-09） |
+| 板尺寸落在最便宜档 | **89.400 × 96.475 mm**（嘉立创 ≤100×100 mm 档；修几何前 88.40 × 95.975） | `work/s6_dfm.json` 的 `gko.size`、`out/preview/metrics.json`；旧读数见 `out/_fullrun.log:26`、`out/report.md:17` |
+| 原图还原度（IoU） | board **0.94637** / gold **0.89277** / white **0.76826** / navy **0.85136** / midblue **0.41394**（2026-12-11 修几何后；修前 0.9481 / 0.89449 / 0.77336 / 0.80457 / 0.37829） | `out/preview/metrics.json` 的 `iou` 块 |
+| 工艺下限 | 铜 **0.150** mm、开窗 0.158 mm、丝印 0.180 mm（下限 0.127 / 0.127 / 0.15） | `work/s6_dfm.json` 的 `width.*` 门（修几何前 铜 0.180） |
+| 丝印离开窗 | 0.177 mm（下限 0.08） | 同上 `silk.to_mask` 门 |
+| 挂环 | 孔 ⌀7.1 mm、环壁 1.025 mm（下限 1.0）、720/720 条射线有材料 | 同上 `lanyard` 门 |
+| 铜间距 | **38 → 38** 连通域、**0 处桥接**（修几何前 43 → 43） | 同上 `gap.copper` 门 |
 | 第三方闸门认可几何 | `gerber.outline / gerber.copper / gerber.mask.top / gerber.silk.top / drill.unique` 全 PASS；整体退 **0 / 0 阻断 / 1 警告**（as-of 2026-12-09；`docs/FABCHECK_NOTE.md` 记的是**接入 `board-manifest.json` 之前**「整体退 1、7 条阻断」的旧状态） | `docs/FABCHECK_NOTE.md` §已经通过的部分、`docs/IMAGE2PCB.md` §6 末段、`out/board-manifest.json` |
 | 确定性 | 同一输入 → 逐字节相同的 Gerber（9 个层文件两次生成 sha256 全同） | `out/report.md` 开头 |
 
@@ -120,13 +191,18 @@ work/        s1_classmap.npy / s2_masks.npz / s3_geo.json / s4_emit.json / s6_df
 
 | 图 | s1–s5 | s6 结论 | fabcheck | 为什么 |
 |---|---|---|---|---|
-| `01-source`（= `source.jpg` 字节副本） | 5/5 PASS | **FAIL 1/17**（`gap.copper`：26 px/mm 下 29 个铜组件里 1 对被 0.064 mm 闭运算桥接） | 退 0 / 0 阻断 | 设计栅格从 40 降到 26 px/mm 的**预期代价**；同一张图在 40 px/mm 下是 43 组件、0 桥接、17/17 |
+| `01-source`（= `source.jpg` 字节副本） | 5/5 PASS | **FAIL 1/17**（`gap.copper`：26 px/mm 下 29 个铜组件里 1 对被 0.064 mm 闭运算桥接；`as-of 2026-12-09`，未按新量具复跑） | 退 0 / 0 阻断 | 设计栅格从 40 降到 26 px/mm 的**预期代价**；同一张图在 40 px/mm 下是 `as-of 2026-12-09` 的 43 组件、0 桥接、17/17 —— **2026-12-11 修几何后基准板是 38 组件、0 桥接、`PASS 17/17`** |
 | `02-lineart`（白底黑线） | 5/5 PASS | **FAIL 3/13** | 退 1 / 3 阻断 | **GTL 空层**（顶层铜 0 图元）+ GTS 空层：剪影反转，线全被当背景，**真实不可制造** |
 | `03-saturated`（满幅撞色） | 5/5 PASS | **FAIL 2/17** | **退 0 / 0 阻断** | 板就是**整幅画面**（s1 前景 100.00%），**板形不存在** —— 但 `fabcheck` 退 0 |
 | `04-halftone`（网点） | 5/5 PASS | **FAIL 3/15** | 退 1 / 1 阻断 | **GTS 空层**（顶层阻焊 0 图元）：网点图没有可显影的开窗，**真实不可制造** |
 
 读数出处：主表 `out/CORPUS-REPORT.md:88-93`，`01` 的 `gap.copper` 细节在同文 §5.1，`02`/`04` 的空层在
 §5.2 与 §3 补充读数表，`03` 的「17 门全绿 = 板形不存在」在 §11（第 306 行）。
+
+> ⚠ 上表的 s6 判定是 `as-of 2026-12-09` 的量具口径，**而且这四张图没有按修好后的量具/几何复跑** ——
+> 它们里的 `edge.*` 结论仍是阶段①（假绿）。基准板 `source.jpg` 在 40 px/mm 下复跑后是 **`PASS 17/17`**
+> （2026-12-11 修几何后；阶段② 只修量具时是 `FAIL 3/17`），但 **26 px/mm 的语料 `01-source` 是另一份配置、
+> 未复跑**，所以「40 px/mm 下 17/17」这句只对基准板成立。见 `AGENTS.md` §工艺下限 · 量具自身也是判据。
 
 > **「通过了」≠「对了」。** `03-saturated` 即使把「不需要挂环」声明清楚也会拿到 `S6=PASS 15/17 + 2 n/a`、
 > 退出码 0，但它的板是整幅画面、`board IoU 0.99775` 只是「剪影 = 画面」在定义上的必然 —— 所以
@@ -189,10 +265,10 @@ pcb-art/
 ├── source.jpg                  单面板源图（1930×1168，裁切后 934×1044）
 ├── char/sheet.jpg              双面板源图（立绘三视图，1448×1086）
 ├── tools/                      23 个 .py + CONTRACT.md（冻结接口约定），见下表
-├── tests/                      run_tests.ps1（薄包装）/ run_tests.py（唯一测试表，9 组）
-│                               repo_check.py（仓库自检 6 条）/ 7 个 test_*.py / eval_palette.py
+├── tests/                      run_tests.ps1（薄包装）/ run_tests.py（唯一测试表，11 组）
+│                               repo_check.py（仓库自检 7 条）/ 10 个 test_*.py / eval_palette.py
 │                               corpus/（4 张语料图 + make_corpus.py）
-├── .github/workflows/ci.yml    CI：先 repo_check、再 9 组测试，Windows + Linux 两平台
+├── .github/workflows/ci.yml    CI：先 repo_check、再 11 组测试，Windows + Linux 两平台
 ├── docs/                       导航见 docs/README.md
 ├── out/                        交付物与读数（见下「哪些入库」）
 └── work/                       六段中间产物 —— 全部可重算，**不入库**
@@ -247,6 +323,8 @@ pcb-art/
 > 远端不可看」理解；能直接在仓库里打开的出处在同一行里也已给出（`out/_fullrun.log`、
 > `out/preview/metrics.json`、`out/*.md`、`docs/*.md`）。这类读数不因为不可见就变得更可信或更不可信 ——
 > 它只是**需要在本机重跑才能核对**。
+> 另一类出处以 `_reports/…` 开头：那是工作区根目录下的验证产物（**同样不入库**），本文 2026-12-11 的
+> `edge.*` 三阶段读数与全链日志就在 `_reports/artpcb/work/` 与 `_reports/artpcb/EDGE-GEOMETRY-FIX.md`。
 
 ---
 
@@ -257,19 +335,19 @@ Python   C:\Users\UserX\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pytho
          3.12.14 (MSC v.1944 64 bit) / numpy 2.3.5 / Pillow 12.3.0 / 无 scipy、无 opencv、无 shapely
 shell    PowerShell 7（pwsh）
 测试     pwsh -NoProfile -File D:\dsh\ws\pcb-art\tests\run_tests.ps1
-         → TESTS GREEN 9 组 / 9 组通过 · 断言 786 条 · 累计 11.58s（第二次复跑 11.86s），exit 0
+         → TESTS GREEN 11 组 / 11 组通过 · 断言 836 条 · 累计 14.04s（2026-12-11 复跑），exit 0
 仓库自检  python D:\dsh\ws\pcb-art\tests\repo_check.py
-         → REPO_CHECK GREEN checks=6/6，exit 0（125 个待跟踪文件）
+         → REPO_CHECK GREEN checks=7/7，exit 0（2026-12-11 复跑）
 ```
 
 **两个入口，一个测试表。** `tests/run_tests.ps1` 只是薄包装：它找到 python，把活交给
 `tests/run_tests.py`（测试表**只有这一份**，`run_tests.ps1:17-21` 写明了为什么不能各写一份表）。
-9 组 = invariants(6) / cache(7) / palette(9) / metrics(9) / silhouette(26) / smoothbuf(112) /
-specks(9) / geo(520) / gerber(88)，合计 **786 条断言**。
+11 组 = invariants(6) / cache(8) / palette(9) / metrics(9) / silhouette(26) / smoothbuf(112) /
+specks(9) / modes(42) / geo(520) / gerber(88) / s6_edge(7)，合计 **836 条断言**（2026-12-11 复跑 exit 0）。
 
 `tests/repo_check.py` 是**另一件事**，别混：它检查「这个仓库能不能被别人干净 clone 并跑起来」
 （R1 大文件 / R2 该忽略没忽略 / R3 密钥 / R4 必需文件 / R5 语料完整性 / R6 `cache.py` 的
-`code_deps` 覆盖率），6 条判据各带反证（`--selftest`）。
+`code_deps` 覆盖率 / R7 目录可改名可移植），7 条判据各带反证（`--selftest`）。
 
 `tests/eval_palette.py` 是**评估工具**（输出一张调色板对照表，会写 `out/corpus/palette-eval.md`），
 不是断言测试，默认**不进**测试表；要跑加 `--include-eval`。

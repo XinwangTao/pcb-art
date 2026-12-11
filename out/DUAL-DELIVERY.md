@@ -271,7 +271,8 @@ foreach ($sd in 'top','bottom') {
 ```
 
 单面板（旧 dafeiyu 板）回归不受影响：不加 `--side` 走原路径，
-`pcb-art/config.json` 的 `s2→s6` 仍 17/17 通过。
+`pcb-art/config.json` 的 `s2→s6` 当时仍 17/17 通过（**as-of 2026-12-11 之前**；
+修 `edge.*` 量具后基准板是 `FAIL 3/17`，三边门 0.0250 mm —— 见 `AGENTS.md` §工艺下限）。
 
 ## 产物清单
 

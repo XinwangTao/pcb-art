@@ -13,6 +13,56 @@
 
 ---
 
+## 2026-12-11 · `edge.*` 假绿 → 真红 → 修几何变真绿（量具 bug + 几何真违规 + 裁剪记账）
+
+**主题：一道判据把「没量到」读成「通过」、又把像素当毫米，于是旗舰基准板的板边铜一直没被发现；
+把量具修对之后暴露的是几何真违规，最后一笔靠改几何（不是改阈值）变回真绿。**
+
+- **① 假绿：两个错叠在同一个算式里**（`tools/s6_dfm.py` 的 `edge.*`）：
+  `geo.edt()` 在掩膜没有 False 像素时返回哨兵 `1e9`（公开契约），旧代码把它直接比
+  `rules.edge_clear_mm` ⇒ `1e9 >= 0.25` **恒真**；而 `edt` 返回的是**像素**、规则是**毫米**，
+  中间没有 `/ px_per_mm` ⇒ 判据被放宽 **40×**（`px_per_mm=40`），日志还把像素标成 mm。
+  历史读数 `facts.edge_copper_mm = 7.2111` 其实是 **7.211 px = 0.1803 mm**。
+- **② 真红：量具修对后的真值**（两条互相独立的口径一致：`np.pad(gko,1)` 与「四周留 20 px 重光栅化」）：
+  基准板 `edge.copper / maskopen / silk = 0.0250 / 0.0250 / 0.0250 mm`，鲸娘板
+  `0.0250 / 0.8000 / 0.0250 mm`；规则 `edge_clear_mm = 0.25` **从没改过** ⇒ 两块板都真的不合格，
+  基准板 `S6` 由假绿 `PASS 17/17` 变 **`FAIL 3/17`**、鲸娘板由 `PASS 15/17`（2 n/a）变 **`FAIL 2/17`**。
+- **③ 修几何后才真绿（当前）**：根因是 `board = dilate(art, 0.5 mm)` 被栅格框裁掉 —— 出血方向上
+  0.5 mm 余量塌成 0。两处**纯几何**改动：
+  ① `tools/s2_binary.py:591` 先 `pad_px = ceil(margin_px)+2` 再 `dilate`（`:614`）——鲸娘板三门全靠它
+  （`0.0250 → 0.5006 / 1.300 / 0.550`，`_clamp` 零裁剪）；② `tools/s3_art.py:221-241` 的 `_clamp()`
+  把 GTL/GTS/GTO/GBL 夹到 `erode(board, edge_px)` 内 —— 基准板靠它收口（裁剪前 GTL 0.125 / GTO 0.2121）。
+  实测：基准板 **`S6=PASS 17/17`**、`edge 0.2828 / 0.3182 / 0.4697`；鲸娘板 **`S6=PASS 15/17`**（2 n/a）。
+- **这一笔没有修剪影，别读成「鲸娘板修好了」**：该板的板形本来就是**裁剪矩形**（深蓝底被判进 NAVY=铜，
+  `art` = 整幅 crop `754×967`，`GKO` 1 环 / 32 顶点 / 6666.09 mm² ≈ 外框 6665.87 mm²），
+  修几何只是把 0.5 mm 边距让出来。`examples/whale-lion/EXPECTED.json` 的 `open_issues.board.silhouette`
+  与 `edge.sentinel` 仍是 open（该文件在本轮写范围之外，未刷新）。
+- **裁剪记账**（`s3_geo.json` **顶层** `edge_clearance`，不在 `stats` 下）：基准板 GTL 裁
+  **0.0931 mm² / 149 px / 2 个连通域被削边**、GTO **0.0169 mm² / 27 px / 1 个**、GTS/GBL **0**，
+  合计 **0.1100 mm² / 176 px**（四层成品面积的 0.0012%，**0 个连通域被整块删掉**）；鲸娘板 **0 mm²**。
+  `enforced_mm = 0.2875` 是派生预算（`0.25 + simplify_tol 0.0125 + 1 px 0.025`），不是新阈值。
+- **代价：外框长大**——基准板 `88.400 × 95.975` → **`89.400 × 96.475` mm**（+1.0 × +0.5，面积 +0.166%），
+  鲸娘板 `71.200 × 91.325` → **`72.200 × 92.325` mm**（+1.0 × +1.0，面积 +2.51%）。仍在 ≤100×100 mm 档内，
+  但外框变了就是另一张板，报价/装配件要跟着改。
+- **阈值一个都没动**：`edge_clear_mm = 0.25`、`min_feature_mm = 0.127` 全程未改（本机用
+  `git show HEAD:config.json` 与当前文件逐键比对：`rules` 整块相同、`board_margin_mm` 两边都是 0.5，
+  唯一新增键是无关的 `midblueThinDemote`）。
+- **修法（量具）**：`edge_record()` 先判哨兵（命中即 `FAIL` + `detail` 写「NOT measured」）+ 像素换算毫米；
+  `edge_clearance()` 先 `np.pad(gko,1)` 让板边可量。由 `tests/test_s6_edge_sentinel.py`（**7 条**）钉住，
+  反证：只去掉 pad ⇒ 3/7 红，只去掉哨兵判据 ⇒ 1/7 红。
+- **回归**：`tests/run_tests.ps1` **11 组 / 836 条 / exit 0**；`python tests/repo_check.py` **GREEN 7/7**。
+  两块板串行冷跑（无并发）：基准板 `TIMING total=901.12s`、鲸娘板 `807.59s`。
+- 文档侧：`AGENTS.md` 的「量具自身也是判据」改成**三阶段表** + 阶段③细节与「余量只剩 1.3 px」判据；
+  `README.md` 的当前断言改为 `PASS 17/17` / `PASS 15/17` 并更新尺寸与 IoU；`NOTICE.md` 改成
+  「两个错都修了、几何也修了，但依然没有一块板被制造过」；`docs/IMAGE2PCB.md` 的 7.211 / 0.0250
+  按阶段标注（历史 vs 当前），历史数字一个都没删。
+- 依据：`work/s6_dfm.json`、`work/s3_geo.json`（顶层 `edge_clearance`）、
+  `_reports/artpcb/work/task22-base-run.log`、`task22-whale-run.log`、
+  `_reports/artpcb/work/pcbart3-work/s6_dfm.json` + `pcbart3-out/preview/metrics.json`、
+  完整证据包 `_reports/artpcb/EDGE-GEOMETRY-FIX.md`（**本机证据**，`_reports/` 不入库）。
+
+---
+
 ## 2026-12-09 晚 · 测试入口统一 + 仓库自检闸门 + CI 定义
 
 **主题：把「clone 下来一分钟内知道仓库是好的」这件事变成一条命令，并给它加一个只管仓库自身健康的闸门。**
