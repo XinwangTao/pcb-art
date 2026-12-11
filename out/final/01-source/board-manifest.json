@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "boardClass": "decorative",
+  "declaredAbsent": [
+    "bom",
+    "pnp",
+    "netlist",
+    "board_pdf",
+    "testpoints",
+    "drill",
+    "steel_paste"
+  ],
+  "rationale": "本板由 pcb-art 六段流水线从一张图片生成，是 0 器件装饰性艺术板：无网络、无贴片器件、无测试点。铜层是画面本身（非电路），本目录 gerber\\art.gtl 实测 20143 个 D01 图元。BOM/PnP/Netlist/TestPoints/Board.pdf/钻孔/钢网 从未生成——它们对 0 器件板不存在，属正确的物理状态，不是导出漏项；按 pcb-auto\\docs\\BOARD-MANIFEST.md 的口径在此声明抑制。本板未使用 structural / emptyLayers 声明（那会把有铜的板谎报成结构件）。"
+}

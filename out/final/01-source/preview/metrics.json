@@ -1,0 +1,37 @@
+{
+  "facts": {
+    "bare_exposed_px": 0,
+    "holes": [],
+    "mm_size": [
+      88.3846,
+      95.9615
+    ],
+    "px": {
+      "deep": 529333,
+      "gbl": 13502047,
+      "gbo": 0,
+      "gbs": 0,
+      "gko": 19547787,
+      "gtl": 12019921,
+      "gto": 4457050,
+      "gts": 3067910
+    },
+    "px_per_mm": 30.0,
+    "shape": [
+      5758,
+      5304
+    ]
+  },
+  "iou": {
+    "board": 0.94834,
+    "gold": 0.89477,
+    "midblue": 0.38925,
+    "navy": 0.76841,
+    "white": 0.83957
+  },
+  "iou_scope": "gold/white/navy/midblue are measured inside the board only",
+  "source_coverage": {
+    "gold_px": 803641,
+    "white_px": 1302942
+  }
+}
