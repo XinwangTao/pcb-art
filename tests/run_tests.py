@@ -55,8 +55,11 @@ SUITES = [
     ("silhouette", "tests/test_silhouette.py", r"TESTS PASS (\d+)/", "numpy"),
     ("smoothbuf", "tests/test_smoothbuf.py", r"TESTS PASS (\d+)/", "numpy"),
     ("specks", "tests/test_specks.py", r"TESTS PASS (\d+)/", "numpy"),
+    ("modes", "tests/test_modes.py", r"TESTS PASS (\d+)/", "numpy"),
     ("geo", "tools/test_geo.py", r"TEST_GEO=PASS n=(\d+)", "numpy"),
     ("gerber", "tools/test_gerber.py", r"TEST_GERBER=PASS n=(\d+)", "numpy"),
+    # s6 的 edge.* 三门：哨兵/"没量到" 不许读成通过（假绿方向的反面）
+    ("s6_edge", "tests/test_s6_edge_sentinel.py", r"TESTS PASS (\d+)/", "numpy"),
 ]
 
 # 评估工具（不是测试）：opt-in

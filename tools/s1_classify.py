@@ -275,7 +275,7 @@ def demote_thin_highlights(out, rgb, thin_half_px=3.2, near_px=6.0):
     return out, n
 
 
-def demote_thin_midblue(out, px_per_mm, min_feature_mm):
+def demote_thin_midblue(out, px_per_mm, min_feature_mm, mode="component"):
     """MIDBLUE 里「窄于工艺下限」的亮蓝条带 → NAVY。
 
     为什么必须做这一步（这是 midblue IoU 只有 0.378 的根因，不是平滑不够）：
@@ -286,14 +286,42 @@ def demote_thin_midblue(out, px_per_mm, min_feature_mm):
     40 px/mm 下就是 5 px）。于是 s3 的补宽/收边必然把这些细边吃掉，s5 再把两者
     一比，IoU 自然只有 0.378。
 
-    做法与 demote_thin_highlights 同一把尺：距离变换读局部半宽，
-    半宽 < min_feature/2 的 MIDBLUE 并回 NAVY（它本来就夹在蓝区里，
-    并回去是它唯一有物理意义的邻居）。只降档、不新增，所以不可能造出新形状。
+    ``mode`` 两档（按实测选，不按偏好选）：
+
+    * ``"pixel"`` —— 逐像素距离变换半宽 < min_feature/2 就降档。保守，只动细边。
+      实测：midblue 0.37829 → 0.41872，navy 0.80457 → 0.85144。
+    * ``"component"`` —— **按连通域整块**判断：一个 MIDBLUE 连通域的**最窄处**
+      （`geo.component_widths` 的逐域 max(EDT)，与 s6 的 width 门同一把尺）
+      小于工艺下限，就整块降档。理由：一个「平均很宽但某处只有 1 px」的连通域
+      在 s3 补宽/收边后必然碎裂成互不相连的碎片，s5 逐像素比必然大面积错配；
+      而它作为「无铜区」在物理上是**一整块基材**，要么成立要么不成立。
+
+    ⚠ 用的是 `geo.component_widths`（s6 审计侧同一份量具），不是自己另写一个
+    「最细 1% 分位」—— 本项目已经因为「优化侧与审计侧两把尺」判红过一次
+    （AGENTS.md §「量具」第 5 条，s3 自报 0.2915 mm vs s6 实测 0.1118 mm）。
     """
     mid = out == MIDBLUE
     if not mid.any():
         return out, 0
-    half_px = 0.5 * float(min_feature_mm) * float(px_per_mm)
+    min_w_mm = float(min_feature_mm)
+    if min_w_mm <= 0 or px_per_mm <= 0:
+        return out, 0
+    if mode == "component":
+        widths, labels, n = geo.component_widths(mid, float(px_per_mm))
+        if n == 0:
+            return out, 0
+        # widths[i] 对应 label i+1；找宽度达标的域，其余整块降档
+        ok = np.zeros(n + 1, bool)
+        ok[1:] = widths >= min_w_mm
+        sel = (labels > 0) & ~ok[labels]
+        n_sel = int(sel.sum())
+        if not n_sel:
+            return out, 0
+        out = out.copy()
+        out[sel] = NAVY
+        return out, n_sel
+    # pixel 档（默认）
+    half_px = 0.5 * min_w_mm * float(px_per_mm)
     if half_px <= 0:
         return out, 0
     # edt 在 MIDBLUE 之外恒为 0，所以必须与 mid 相与，否则整幅图都会被选中
@@ -531,15 +559,25 @@ def main():
     # 默认关闭（关掉时 meta 与产物保持历史逐字节一致）；config 里
     # "midblueThinDemote": true 才启用。见 demote_thin_midblue 的 docstring。
     n_mb_thin = 0
-    if bool(cfg.get("midblueThinDemote", False)):
+    _mb_opt = cfg.get("midblueThinDemote")
+    if _mb_opt:
+        _mb_mode = "component" if _mb_opt is True else str(_mb_opt)
+        if _mb_mode not in ("pixel", "component"):
+            _mb_mode = "component"
         cls, n_mb_thin = demote_thin_midblue(
-            cls, work, float(cfg["rules"]["min_feature_mm"]))
+            cls, work, float(cfg["rules"]["min_feature_mm"]), mode=_mb_mode)
+        print(f"  midblue thin demote [{_mb_mode}]: {n_mb_thin:,} px -> navy")
 
-    # 图类判别：fullcolor / lineart / flat / halftone。s2/s3 靠这个记录决定
-    # 用哪套剪影与分色语义（白底 floodFill 只对 fullcolor 成立）。
+    # 图类判别：fullcolor / lineart / flat / halftone / tonal。
+    # s2/s3 靠这个记录决定用哪套剪影与分色语义（白底 floodFill 只对 fullcolor 成立）。
     # 默认 off，保持历史行为；"imageMode": "auto" 才写 meta。
+    #
+    # "tonal"（连续调/照片级渲染）**只能显式指定**，检测器不自动判它：
+    # 误判成 fullcolor 只是信息少一点，误判成 tonal 会把扁平插画抖成麻点。
+    # 检测器仍会给 ev["tonal_hint"] 作为建议，由人决定是否切过来。
     img_mode, mode_ev = None, None
-    if str(cfg.get("imageMode", "off") or "off") == "auto":
+    _im = str(cfg.get("imageMode", "off") or "off")
+    if _im == "auto":
         try:
             import modes  # noqa: E402  (同目录，延迟 import 避免基线依赖)
             img_mode, mode_ev = modes.detect_image_mode(
@@ -549,6 +587,29 @@ def main():
         except Exception as exc:  # 图类判别失败不该让整条链停
             img_mode = None
             print(f"S1=WARN image mode detection failed: {exc}", file=sys.stderr)
+    elif _im in ("tonal", "padart"):
+        # 显式指定：仍然算一遍证据（对应的 *_hint 会被记录），但**结论**用指定值。
+        # padart（沉金焊盘点阵 + 45° 斜线段，tools/art_padart.py）与 tonal 同一条
+        # 理由必须显式启用：误判成 fullcolor 只是信息少一点，误判成 padart 会把
+        # 平涂/撞色图铺成一片均匀网点。检测器只在 evidence 里给 padart_hint。
+        img_mode = _im
+        _hint_key = "tonal_hint" if _im == "tonal" else "padart_hint"
+        try:
+            import modes  # noqa: E402
+            _det, mode_ev = modes.detect_image_mode(
+                np.clip(rgb, 0, 255).astype(np.uint8))
+            mode_ev["specified_by"] = "cfg imageMode=" + _im
+            mode_ev["detector_said"] = _det
+            _hint = (mode_ev.get(_hint_key) or {}).get("suggest")
+            if not _hint:
+                print("S1=WARN imageMode=%s 是显式指定的，但检测器的 %s "
+                      "建议为 False（这张图可能不适合这套语义）" % (_im, _hint_key),
+                      file=sys.stderr)
+        except Exception as exc:
+            mode_ev = {"specified_by": "cfg imageMode=" + _im,
+                       "detector_error": str(exc)}
+        print("S1 image_mode=%s evidence=" % _im
+              + json.dumps(mode_ev, ensure_ascii=False, sort_keys=True))
 
     os.makedirs("pcb-art/work", exist_ok=True)
     np.save("pcb-art/work/s1_classmap.npy", cls)

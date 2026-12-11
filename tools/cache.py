@@ -90,15 +90,50 @@ STAGES = {
     "s2_binary": {
         # 同上，且更隐蔽：s2 的 bgmodel / modes / specks 三个都是函数内延迟 import
         # （约 L352/L353/L399），顶层 grep `^import` 一个都看不到。
+        # 【第二次漏，2026-12-10】按图类分派的三个模块同样是**函数内延迟 import**：
+        # s2_binary 的接缝写的是 `__import__(_art_modname)`，模块名来自
+        # {"lineart": "art_lineart", "flat": "art_flat", "halftone": "art_halftone"}
+        # 这个 dict 字面量 —— 既不是 `import X` 也不是 `__import__("字面量")`，
+        # 所以 ast 解析 import 闭包（R6）**解析不到**，顶层 grep 也看不到。
+        # 不登记 ⇒ 改 art_lineart.py / art_halftone.py 后 s2 静默命中陈旧
+        # s2_masks.npz / s2_report.json（图类语义变了、产物还是旧语义）。
+        # 所以这里必须**显式列全**，不能指望 R6 兜底。
+        # 三个模块都在 2026-12-10 落地（art_flat.py 10:46，art_lineart.py 11:05）。
         "code_deps": ["pcb-art/tools/s2_binary.py", "pcb-art/tools/geo.py",
                       "pcb-art/tools/modes.py", "pcb-art/tools/bgmodel.py",
-                      "pcb-art/tools/specks.py"],
+                      "pcb-art/tools/specks.py",
+                      "pcb-art/tools/art_lineart.py",
+                      "pcb-art/tools/art_halftone.py",
+                      "pcb-art/tools/art_flat.py",
+                      # art_tonal.py 是**动态** __import__ 的（不是 ast.Import），
+                      # 所以 R6 的 import 闭包看不见它，必须在此显式登记，
+                      # 否则改抖动/脊线参数后 s2 会静默命中陈旧缓存。
+                      "pcb-art/tools/art_tonal.py",
+                      # art_padart.py 同理（padart 图类：沉金焊盘点阵 + 斜线段）。
+                      # 它也是靠 s2 的 `_art_modname` 字典字面量动态 import 的，
+                      # R6 解析不到 —— 不登记的话，改点径/pitch/斜线参数后 s2 会
+                      # 静默命中陈旧 s2_masks.npz（产物一模一样但语义已变）。
+                      "pcb-art/tools/art_padart.py"],
         "inputs": ["pcb-art/work/s1_classmap.npy",
                    "pcb-art/work/s1_meta.json"],
         "config_keys": ["work_px_per_mm", "board_margin_mm", "lanyard",
                         "rules", "dfm_px_per_mm",
                         # 剪影/碎片：s2 读它们，改了必须让 s2 失效
-                        "imageMode", "specks", "lineart", "bgmodel"],
+                        "imageMode", "specks", "lineart", "bgmodel",
+                        # 连续调（art_tonal）参数。漏掉它 → 改 cell_mm/levels
+                        # 后 s2 静默命中旧缓存，输出一模一样而**没有任何提示**。
+                        # 实测（2026-12-10）：cell_mm 0.32 → 1.20 结果逐字节相同，
+                        # 因为 key 里没有 tonal。这类漏项正是 R6 想防的，
+                        # 但 R6 只看 import 闭包，看不见 config_keys 的遗漏。
+                        "tonal",
+                        # padart（焊盘点阵）参数：pitch / 点径 / 斜线段 / 适用性阈值
+                        # 全在这个子对象里。漏掉它 = 改点径后静默命中旧缓存。
+                        # ⚠ 代价已知且必须记账：**新增一个 config_key 会改变
+                        # `cache_key()` 哈希的 subset**，所以本次改动会让所有配置的
+                        # s2 缓存条目一次性失效（108 MB 共享缓存里那些 s2 键变成
+                        # 不可达）。这不是 bug，是「key == 输入」的必然结果，
+                        # 且只发生一次；实测读数见 out/PADART-REPORT.md §缓存。
+                        "padart"],
         "outputs": ["pcb-art/work/s2_masks.npz",
                     "pcb-art/work/s2_report.json"],
     },
@@ -236,11 +271,24 @@ def restore(root, stage_dir, meta):
     return True, "%d file(s) restored" % restored
 
 
-def store(root, stage_dir, key, outputs, stdout, stderr, code, dur):
+def store(root, stage_dir, key, outputs, stdout, stderr, code, dur, t_start=None):
     files = []
+    stale = []
     for rel in outputs:
         p = os.path.join(root, rel)
         if not os.path.isfile(p):
+            continue
+        # 只快照**本次运行真的写出**的文件。
+        #
+        # 为什么必须有这一条（2026-12-10 09:32 实测事故）：s2_binary 在
+        # `np.savez(...)` **之前**抛了 `numpy._ArrayMemoryError`，进程退出码是 1。
+        # exit=1 在 CACHEABLE_EXITS 里（它的本义是「确定性地判定这批几何不可
+        # 制造」），于是 cache.py 把磁盘上**上一次运行留下的** s2_masks.npz /
+        # s2_report.json 按新 key 存进了缓存，meta 里 exit=1、stderr 是堆栈。
+        # 下一次同 key 命中就会「成功恢复」另一个输入的产物 —— 这是最坏的一类
+        # 缓存污染：不报错、不红闸门、结论完全错。
+        if t_start is not None and os.path.getmtime(p) < t_start - 1.0:
+            stale.append(norm(rel))
             continue
         dst = os.path.join(stage_dir, "files", rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -255,6 +303,7 @@ def store(root, stage_dir, key, outputs, stdout, stderr, code, dur):
         "duration_s": round(dur, 3), "hits": 0, "exit": code,
         "stdout": stdout, "stderr": stderr,
         "outputs_declared": len(outputs), "files": files,
+        "stale_skipped": stale,
     }
     with open(os.path.join(stage_dir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2, sort_keys=True)
@@ -285,7 +334,12 @@ def run_stage(args):
                 meta = json.load(open(mp, "r", encoding="utf-8"))
             except Exception:  # noqa: BLE001 - unreadable meta == miss
                 meta = None
-            if meta and meta.get("key") == key and int(meta.get("exit", -1)) in CACHEABLE_EXITS:
+            # 堆栈崩溃的 meta 一律当未命中：它记的是「这台机器当时没扛住」，
+            # 不是「这批几何不可制造」。这一条同时会让历史上已被污染的条目
+            # （例如 2026-12-10 那次 MemoryError 存进去的）自动失效。
+            _crashed = "Traceback (most recent call last)" in (meta.get("stderr") or "") if meta else False
+            if (meta and meta.get("key") == key and not _crashed
+                    and int(meta.get("exit", -1)) in CACHEABLE_EXITS):
                 ok, msg = restore(root, stage_dir, meta)
                 if ok:
                     emit(meta.get("stdout", ""))
@@ -306,6 +360,7 @@ def run_stage(args):
 
     argv = [sys.executable] + list(args.stage_argv)
     t0 = time.perf_counter()
+    t_wall = time.time()
     proc = subprocess.run(argv, cwd=root, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True,
                           encoding="utf-8", errors="replace")
@@ -313,15 +368,31 @@ def run_stage(args):
     emit(proc.stdout)
     emit(proc.stderr, sys.stderr)
 
-    if proc.returncode in CACHEABLE_EXITS and not args.no_cache:
+    # 退出码 1 是「确定性地判定这批几何不可制造」，那是**结论**；
+    # 而程序被未捕获异常打断（堆栈）是**环境问题**，不是结论 —— 必须走 exit 2
+    # 且永不入缓存，否则会把「这台机器此刻内存不够」冻成永久结论。
+    #
+    # 实测事故（2026-12-10 09:32）：s2_binary 在 np.savez 之前抛
+    # numpy._ArrayMemoryError（只要 15.4 MiB 也分配失败，当时有 3 个并发全链
+    # 在抢内存）。退出码 1 ⇒ 被当成判红结论并入库。见 store() 里 stale 那一段。
+    _tb = "Traceback (most recent call last)" in (proc.stderr or "")
+    code = 2 if _tb else proc.returncode
+    if _tb:
+        print("CACHE=SKIP %s key=%s 程序异常退出（堆栈 ≠ 判定结论），"
+              "按环境问题记 exit=2，不入缓存" % (args.stage, k16),
+              file=sys.stderr)
+
+    if code in CACHEABLE_EXITS and not args.no_cache:
         os.makedirs(stage_dir, exist_ok=True)
         meta = store(root, stage_dir, key, spec["outputs"], proc.stdout,
-                     proc.stderr, proc.returncode, dur)
-        print("CACHE=MISS %s key=%s cold_run=%.3fs stored=%d file(s)"
-              % (args.stage, k16, dur, len(meta["files"])))
+                     proc.stderr, code, dur, t_start=t_wall)
+        _st = meta.get("stale_skipped") or []
+        print("CACHE=MISS %s key=%s cold_run=%.3fs stored=%d file(s)%s"
+              % (args.stage, k16, dur, len(meta["files"]),
+                 ("（跳过 %d 个陈旧产物）" % len(_st)) if _st else ""))
     print("STAGE_TIME=%s sec=%.3f cached=0 exit=%d"
-          % (args.stage, dur, proc.returncode))
-    return proc.returncode
+          % (args.stage, dur, code))
+    return code
 
 
 def main():

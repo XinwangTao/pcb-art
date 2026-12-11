@@ -105,6 +105,67 @@ def gap_survives(mask, min_mm, px_per_mm):
     return ok, {"components": [int(n0), int(n1)], "bridged": int(max(0, n0 - n1))}
 
 
+def edge_record(name, d_px, px_per_mm, edge_min_mm):
+    """One `edge.*` gate record from a distance measured in PIXELS.
+
+    Split out of `edge_clearance` so each of the two ways this criterion used to
+    report a pass it never earned can be pinned by its own test:
+
+      * PIXELS COMPARED TO MILLIMETRES. `geo.edt()` returns distances in pixels.
+        The rule (`rules.edge_clear_mm`) is in millimetres. The old code compared
+        them directly, which loosened the criterion by `px_per_mm` (40x here) and
+        printed a pixel count under a "mm" label -- a board with 0.025 mm of
+        clearance read as "7.211 mm (>= 0.25), PASS".
+      * THE NO-BOUNDARY SENTINEL READ AS A DISTANCE. `geo.edt()` returns
+        sqrt(_INF) == 1e9 when the mask has no False pixel at all, i.e. when it
+        has no edge to measure against. 1e9 >= 0.25 is always true, so the gate
+        PASSed without measuring. Unknown must never read as pass: this is a
+        FAIL whose detail says plainly that nothing was measured.
+    """
+    if geo.edt_is_sentinel(d_px):
+        return {"gate": f"edge.{name}", "state": FAIL, "measured": False,
+                "value_mm": None,
+                "detail": ("board mask has no boundary pixel (GKO covers the whole "
+                           "raster): edge clearance NOT measured -- geo.edt() returned "
+                           "its 1e9 no-boundary sentinel, not a pass")}
+    d = float(d_px) / float(px_per_mm)
+    return {"gate": f"edge.{name}",
+            "state": PASS if d >= float(edge_min_mm) - 1e-6 else FAIL,
+            "measured": True, "value_mm": d,
+            "detail": f"min distance to board edge {d:.3f} mm (>= {edge_min_mm})"}
+
+
+def edge_clearance(gko, layers, px_per_mm, edge_min_mm):
+    """`edge_record` for every layer, after making the board edge measurable.
+
+    `geo.edt(mask)` measures the distance to the nearest False pixel. A board
+    mask that covers its whole working array has none -- that is exactly what a
+    board looks like when `board = dilate(art, board_margin)` is clamped by the
+    array border, i.e. art and board both run into the crop -- so edt() returns
+    the sentinel and the old gate compared the sentinel to the rule.
+
+    One empty pixel of padding gives the mask the boundary it physically has.
+    For artwork touching the milled outline that 1 px IS the true clearance
+    (1/px_per_mm mm, 0.025 mm at 40 px/mm), so the padding manufactures no
+    tolerance; for a board whose raster already contains background the ring
+    lands outside every measured pixel and changes nothing.
+    """
+    gko = np.asarray(gko, dtype=bool)
+    px = float(px_per_mm)
+    padded = np.pad(gko, 1, mode="constant", constant_values=False)
+    d_px = geo.edt(padded)[1:-1, 1:-1]      # same shape as gko, distances in PIXELS
+    out = []
+    for name, mask in layers:
+        sel = np.asarray(mask, dtype=bool) & gko
+        if not sel.any():
+            out.append({"gate": f"edge.{name}", "state": PASS, "measured": False,
+                        "value_mm": None,
+                        "detail": "empty layer, nothing to clear"})
+            continue
+        out.append(edge_record(name, float(d_px[sel].min()), px, edge_min_mm))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -237,16 +298,19 @@ def main():
          f"bbox {facts['board']['bbox_mm']} vs frame {(0.0, 0.0, round(W_MM, 3), round(H_MM, 3))}")
 
     # ---------- 3. edge clearance ---------------------------------------
-    d_board = geo.edt(gko)          # distance of board px to the cut edge
-    for name, mask in [("copper", gtl), ("maskopen", gts), ("silk", gto)]:
-        sel = mask & gko
-        if not sel.any():
-            gate(f"edge.{name}", True, "empty layer, nothing to clear")
-            continue
-        d = float(d_board[sel].min())
-        facts[f"edge_{name}_mm"] = round(d, 4)
-        gate(f"edge.{name}", d >= edge_min - 1e-6,
-             f"min distance to board edge {d:.3f} mm (>= {edge_min})")
+    # Two bugs made these three gates green without measuring anything; both are
+    # fixed in edge_clearance()/edge_record() (see their docstrings): the
+    # no-boundary sentinel from geo.edt() was compared to the rule and PASSed,
+    # and the distance was in PIXELS while the rule is in MILLIMETRES. The
+    # record below says which edge this board was measured against, so a reader
+    # can tell "the raster had a real edge" from "a 1 px ring had to supply it".
+    facts["edge_boundary"] = ("raster" if geo.has_boundary_pixels(gko)
+                              else "reconstructed-1px-pad")
+    for _rec in edge_clearance(gko, [("copper", gtl), ("maskopen", gts), ("silk", gto)],
+                               px, edge_min):
+        if _rec["value_mm"] is not None:
+            facts[f"edge_{_rec['gate'].split('.', 1)[1]}_mm"] = round(_rec["value_mm"], 4)
+        gate(_rec["gate"], _rec["state"] == PASS, _rec["detail"])
 
     # ---------- 4. minimum feature geometry -----------------------------
     for name, mask, lim in [("copper", gtl, min_feat), ("maskopen", gts, min_feat),
@@ -362,6 +426,83 @@ def main():
     gate("layers.present", all(rasters[k].sum() > 0 for k in ("GKO", "GTL", "GTS", "GTO")),
          "GKO/GTL/GTS/GTO all non-empty")
     gate("backcopper", gbl.sum() > 0, f"GBL solid pour {int(gbl.sum())} px")
+
+    # ---------- 8. tonal dither gradation (declared mode only) -----------
+    # 这一门补的是一个**覆盖盲区**：上面 17 门里没有任何一条在量「抖动是否
+    # 真的产生了层次」。格够大而档数太少（例如 levels=2，或量化把整块画面压成
+    # 一档）时，画面是平的，17 门却全绿 —— 「判据全绿而画面全平」正是本仓库
+    # 铁律①要消灭的形态。
+    #
+    # 为什么只在 `imageMode == "tonal"` 时加这一门：非 tonal 板不该被这条判据
+    # 约束，而把它做成常驻的 DECLARED-ABSENT 会让基线分母从 17 变成 18
+    # （分母里一旦有 1 个 n/a，汇总行就再也打不出「17/17」）。分母不许因为
+    # 「加了一条新检查」而变化 —— 那等于顺手把基线判据放宽一档。
+    # 所以：**声明了连续调，这一门才成立；没声明，它根本不在门表里**。
+    #
+    # 意图读 config（`tonal.cell_mm` / `tonal.levels`，与 `lanyard.enabled` 同
+    # 一条口径：意图只能由 config 声明），结论量**已发出的铜**（GTL∩GKO）：
+    # 把板按声明的格边长切分、每格算铜占比、量化到 levels 档，数实际出现的
+    # 档数。全铜平板只有 1 档；真抖动会让 1/3、2/3、1 这类档同时出现。
+    if str(cfg.get("imageMode") or "") == "tonal":
+        _tc = cfg.get("tonal") or {}
+        _cell_mm = float(_tc.get("cell_mm", 0.32))
+        _levels = max(2, int(_tc.get("levels", 4)))
+        _cell_px = max(1, int(round(_cell_mm * px)))
+        _cop = gtl & gko
+        if not _cop.any():
+            facts["tonal"] = {"mode": "tonal", "cell_mm": round(_cell_px / px, 4),
+                              "levels_declared": int(_levels),
+                              "copper_px_on_board": 0}
+            gate("tonal.levels", False,
+                 "imageMode=tonal declared, but the emitted GTL has 0 px of "
+                 "copper on the board: no density gradation to measure")
+        else:
+            _yy, _xx = np.where(gko | _cop)
+            _y0, _y1 = int(_yy.min()), int(_yy.max()) + 1
+            _x0, _x1 = int(_xx.min()), int(_xx.max()) + 1
+            _c = _cell_px
+            _b = gko[_y0:_y1, _x0:_x1].astype(np.float32)
+            _k = _cop[_y0:_y1, _x0:_x1].astype(np.float32)
+            _h, _w = _b.shape
+            _ny, _nx = int(np.ceil(_h / _c)), int(np.ceil(_w / _c))
+            _pad = ((0, _ny * _c - _h), (0, _nx * _c - _w))
+            _bc = np.pad(_b, _pad).reshape(_ny, _c, _nx, _c).sum(axis=(1, 3))
+            _kc = np.pad(_k, _pad).reshape(_ny, _c, _nx, _c).sum(axis=(1, 3))
+            _onboard = _bc > 0
+            _frac = np.where(_onboard, _kc / np.maximum(_bc, 1.0), 0.0)[_onboard]
+            _lvl = np.rint(_frac * (_levels - 1)).astype(int)
+            _cnt = np.bincount(_lvl, minlength=_levels)[:_levels]
+            _ncell = int(_frac.size)
+            _share = [float(_cnt[i]) / max(_ncell, 1) for i in range(_levels)]
+            # 「cells 数与板面积匹配」这条算术放在这里，是为了发现「声明格边长
+            # 与实际抖动格差一个量级」这种不一致。容差取 0.5×–2×：板内格数
+            # 恒为 area/cell² 再加一圈边界格，细长剪影会让边界格偏多，所以
+            # 不能按 1.0× 卡死（那会把「剪影细」误判成「层次不对」）。
+            _area_mm2 = float(gko.sum()) / px ** 2
+            _expect_cells = _area_mm2 / (_cell_mm ** 2) if _cell_mm > 0 else 0.0
+            _cell_ok = (0.5 * _expect_cells <= _ncell <= 2.0 * _expect_cells)
+            # 一格 = cell_mm²。要求每个「档」覆盖板内格 ≥5%：轮廓混色的碎格
+            # （格一半在板外）只会落在相邻档上，占比小，不会被算成一个层次。
+            _mat = [i for i in range(_levels) if _share[i] >= 0.05]
+            _feas = _cell_px >= 2.0 * min_feat * px
+            facts["tonal"] = {
+                "mode": "tonal",
+                "cell_mm": round(_cell_px / px, 4),
+                "cell_px": int(_cell_px),
+                "levels_declared": int(_levels),
+                "levels_material": int(len(_mat)),
+                "level_share": [round(v, 4) for v in _share],
+                "cells": int(_ncell),
+                "cells_expected": round(float(_expect_cells), 1),
+                "area_mm2": round(_area_mm2, 1),
+                "cell_two_min_feature_ok": bool(_feas),
+                "cell_min_mm": round(2.0 * min_feat, 4),
+            }
+            gate("tonal.levels", len(_mat) >= 3 and _cell_ok and _feas,
+                 f"cell {_cell_px / px:.3f} mm (need >= {2 * min_feat:.3f} for a "
+                 f"dot+gap), {len(_mat)}/{_levels} density level(s) each >= 5% of "
+                 f"{_ncell} board cell(s) ({_expect_cells:.0f} expected), "
+                 f"shares {[round(v, 3) for v in _share]}")
 
     # ---------- verdict -------------------------------------------------
     # The denominator is the gate table itself -- it is never trimmed. A

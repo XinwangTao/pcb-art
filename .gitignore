@@ -31,6 +31,14 @@ out/_cache/
 # 需要长期保留的结论已经写进 out/*.md 与 docs/*.md 了。
 out/_probe/
 
+# out/<变体>/prepatch/ 与 out/<变体>/_probe/：隔离跑时留下的「改前快照」物证。
+# 2026-12-11 实测：`out/padart/prepatch/s1_classmap.npy` 单文件 13.33 MiB，
+# 直接让 R1（>5 MiB）判红。这类快照的价值是「当时那一眼」，
+# 结论已经写进 out/PADART-REPORT.md，不需要入库。
+# 用 `out/*/prepatch/` 而不是枚举变体名：每个新变体都会造一份，枚举必然漏。
+out/*/prepatch/
+out/*/_probe/
+
 # 根级 _probe/：2026-12-07 那天的调试截图与 15 个小脚本（2.2 MB）。
 # 一次性证据，结论已进 docs/*.md；保留在磁盘但不入库。
 /_probe/
@@ -78,8 +86,77 @@ out/preview/compare.png
 out/preview/render_layers.png
 out/preview/dual_*.png
 
+# 回归基线目录里的同一张图（4280×2740，6.66 MiB）同样触发 R1：
+# 它是 s5 从 Gerber 重出的三宫格对照，保留 render_front.png（看得见的成品）
+# 与 metrics.json（读数）就够了。只封这一个路径，不要一把 *.png 全干掉 ——
+# 预览图与成品渲染是结论的载体，必须能入库。
+examples/whale-lion/preview/compare.png
+
+# out/final/ 与 out/<变体>/ 是 run.ps1 -OutDir 的产物目录（2026-12-10 新增）。
+# 这些 compare.png 单张 5.4~5.8 MiB，会直接让 repo_check 的 R1「大文件」判红 ——
+# 它们纯粹是「源图 / 渲染 / 差异」三宫格对照，由 `s5_preview.py` 从 Gerber 重出，
+# 保留 metrics.json（读数）与 render_front.png（看得见的成品）就够了。
+out/final/*/preview/compare.png
+out/final/*/preview/render_layers.png
+out/lineart/preview/compare.png
+out/lineart2/preview/compare.png
+out/flat/preview/compare.png
+out/halftone/preview/compare.png
+out/halftone2/preview/compare.png
+
+# 这些变体目录的中间产物同样可重算（与 out/corpus/*/work/ 同口径）
+out/final/*/work/
+out/final/*/gerber/
+out/final/*/*.zip
+
 # 双面板打包（4.3 MB，可由 s0_dual→s6b_dfm 重出）
 out/PCB-ART-DUAL-PACKAGE.zip
+
+# ---------- 变体产物目录：out/<variant>/{gerber,preview,work} ----------
+# 与 out/corpus/*/work/ 同一条原则（能由 source.jpg + tools/ + config-<variant>.json
+# 重算的一律不入库）。2026-12-11 实测：avatar / padart / tonal / mascot / flat /
+# lineart / lineart2 七个变体各留了 10 个 Gerber + 4 张预览，合计上百个文件、
+# 几十 MB —— 结论已经写进 out/<VARIANT>-REPORT.md，产物本身可重出。
+# 注意：`out/*/gerber/` 不会匹配基准板的 `out/gerber/`（少一层），
+# `out/*/preview/` 也不会匹配 `out/preview/`，所以基准交付物仍然入库。
+out/*/gerber/
+out/*/preview/
+out/*/work/
+out/*/*.zip
+
+# 隔离跑（`-OutDir _iso`）与 final-verify 的一次性日志：纯运行时证据，
+# 结论在 out/*.md。2026-12-11 实测 out/_final-verify-*.log 有十几份。
+out/_iso/
+out/_final-verify-*.log
+
+# ---------- 变体目录整体（除 out/corpus/ 与 out/final/ 外）----------
+# 2026-12-11 实测：avatar / mascot / padart / tonal / flat / lineart /
+# lineart2 / halftone / halftone2 这 9 个目录**一个跟踪文件都没有**，
+# 全部是 `run.ps1 -Config config-<variant>.json` 重跑出来的中间产物与预览。
+# 结论在 `out/<VARIANT>-REPORT.md`（入库），产物不入库。
+# out/corpus/ 有 19 个跟踪文件（CORPUS-REPORT.md、make_corpus.py、语料图），
+# out/final/ 按上面已有的细规则处理 —— 这两个不要整体封掉。
+out/avatar/
+out/mascot/
+out/padart/
+out/tonal/
+out/flat/
+out/lineart/
+out/lineart2/
+out/halftone/
+out/halftone2/
+
+# 变体级的一次性打包（`<variant>-Gerber.zip`）
+out/*-Gerber.zip
+
+# 语料跑批的更深层镜像（`out/corpus/<batch>/<case>/...`）：同上可重算。
+# out/corpus/*/work|gerber|preview|*.zip 只封两层，这批是三层，补一条。
+out/corpus/*/*/
+
+# 语料跑批的控制台日志（`out/corpus/auto/_*.log`）：一次运行的 stdout，
+# 结论已进 out/corpus/AUTO-REPORT.md 与 out/CORPUS-REPORT.md。
+out/corpus/*/_*.log
+out/corpus/*/_*.txt
 
 # ---------- 配置备份：历史调参痕迹，不是资产 ----------
 config.json.bak-*

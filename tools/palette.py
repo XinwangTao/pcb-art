@@ -34,7 +34,9 @@ merge_close_clusters(centers_bgr, counts)    -> (centers, merged_mask, mode)
 lab_anchors(centers_bgr, ratios)             -> (anchors_lab, anchor_cluster,
                                                 anchor_ratio)
 nearest_anchor_class(rgb_lab, anchors, ac)   -> int32 [H,W] cluster ids
-classify_anchored(rgb_uint8, k=4, ...)       -> {'cls', 'centers_bgr', ...}
+classify_anchored(rgb_uint8, k=4, ...,
+                  config=None)               -> {'cls', 'centers_bgr',
+                                                 'class', 'cluster_class', ...}
 
 Class ids match ``s1_classify`` exactly (dtype uint8, same numbering):
   0 BLACK (background) | 1 NAVY | 2 MIDBLUE | 3 WHITE | 4 GOLD
@@ -411,6 +413,18 @@ def map_clusters(centers, config=None):
     a* > 0: measured on the baseline artwork the real gold line-work clusters
     at a* ~= -3.5 with b* ~= +35 (an olive-yellow), so an "a* > 0" test throws
     the entire ENIG layer away.
+
+    ⚠ ``gold_chroma`` is an ABSOLUTE chroma floor, and that makes it blind to
+    PALE warm inks: a cream at L* 92 / b* +9.4 has chroma 9.4, so at the
+    default 20 BOTH warm disjuncts fail (a* ~= 0 < ``warm_a``, chroma 9.4 <
+    20) and the cream lands in WHITE (silk) instead of GOLD (ENIG opening).
+    Measured on ``examples/whale-lion``: cream #F2E7D2 -> white 0.0% gold.
+    The floor is a config value for exactly this reason; the measured safe
+    band is (6.79, 9.42) -- the largest chroma of a genuinely neutral cluster
+    on the baseline artwork (grey L* 42.28 / chroma 6.79) up to the cream's
+    9.42 -- so 8.0 separates them without touching anything else. Verified
+    idempotent on the baseline: ``gold_chroma=8.0`` changes gold/white by
+    +0.0000 / +0.0000 there (``_reports/artpcb/work/probe_baseline_regress.py``).
     """
     opt = dict(LAB_RULE_DEFAULTS)
     opt.update({k: v for k, v in (config or {}).items() if k in opt})
@@ -635,14 +649,15 @@ def nearest_anchor_class(rgb_lab, anchors_lab, anchor_cluster, chunk=131072):
 
 
 def classify_anchored(rgb, k=4, ratios=(0.6, 0.8, 1.0, 1.2), dl=18.0,
-                      frac=0.04, seed=0):
+                      frac=0.04, seed=0, config=None):
     """端到端：uint8 RGB [H,W,3] -> 锚点分色的簇图（端口自参考实现）。
 
     流程（每一步都能单独调用，便于接线时定位问题）：
       rgb_to_lab -> kmeans_lab -> 两簇门槛 -> lab_anchors -> nearest_anchor_class
+      -> map_clusters（语义，用 ``config``）
 
     返回 dict（契约字段）一次给全：
-      'cls'          (H,W) int32   每个像素的簇编号
+      'cls'          (H,W) int32   每个像素的**簇编号**
       'centers_bgr'  (k,3) uint8   主色（BGR 顺序；合并后两簇共享同一色）
       'counts'       (k,)  int     锚点分类后的每簇像素数，sum == H*W
       'mode'         str           'auto(k=4)' / 'auto(k=4, merged-mid)'
@@ -652,10 +667,26 @@ def classify_anchored(rgb, k=4, ratios=(0.6, 0.8, 1.0, 1.2), dl=18.0,
       'centers_rgb'  (k,3) uint8   同一组主色的 RGB 顺序（本流水线用这个）
       'centers_lab'  (k,3) float32 k-means 中心（Lab）
       'anchor_cluster' (M,) int32 / 'anchor_ratio' (M,) float32  锚点归属
+      'cluster_class' (k,) uint8   每簇的 PCB 类别（map_clusters 的结果）
+      'class'        (H,W) uint8   每像素的**类编号**（s1 那套 0..6）
+      'class_shares' (7,) float    每类占比，和 = 1
+
+    ``config`` 原样透传给 :func:`map_clusters`（Lab 判据覆盖）。**为什么这个
+    参数必须存在**：``gold_chroma`` 这类判据是**绝对**色度门槛，浅暖色（奶油）
+    只有靠它才能进 GOLD；本函数此前不接受任何覆盖，于是「配置给对了也分不对」
+    —— 调用方根本没有入口，只能自己再实现一遍 map_clusters。实测（
+    ``examples/whale-lion``，奶油 #F2E7D2 = L*91.86 / a*-0.06 / b*+9.42，
+    chroma 9.42）：默认 ``gold_chroma=20`` 下 gold 一个像素都没有，
+    ``config={'gold_chroma': 8.0}`` 后 gold 23.86%。s1_classify 里那份
+    ``_map_clusters`` 是**刻意**不 import 本模块的（理由见 :func:`rgb_to_lab`
+    的注释：不继承 geo 的 import 状态），所以两份默认值各自维护，改这里不改
+    流水线，反之亦然。
 
     合并语义：被吸收簇不再是独立颜色 —— 它的锚点与幸存簇完全重合，argmin
     取首个，所以它拿到的可能是 0 像素、share=0。这是「并回」的正确结果，不是
-    bug（参考实现里 gold 与 lblue 共用同一锚点，效果相同）。
+    bug（参考实现里 gold 与 lblue 共用同一锚点，效果相同）。``cluster_class``
+    按同一语义给：先对**未合并**的 k-means 中心分类，再把合并映射套上去，于是
+    被吸收簇继承幸存簇的类别（"它就是这个颜色"）。
     """
     arr = np.asarray(rgb)
     if arr.dtype != np.uint8:
@@ -676,13 +707,24 @@ def classify_anchored(rgb, k=4, ratios=(0.6, 0.8, 1.0, 1.2), dl=18.0,
     # 锚点分类之后的计数已经混入了阴影归边，判门槛会漂。
     counts_kmeans = np.bincount(labels, minlength=centers_lab.shape[0])
     centers_bgr = np.ascontiguousarray(lab_to_srgb(centers_lab)[:, ::-1])
-    centers_bgr_new, _merged, mode = merge_close_clusters(
+    centers_bgr_new, merged, mode = merge_close_clusters(
         centers_bgr, counts_kmeans, dl=dl, frac=frac)
 
     anchors, anchor_cluster, anchor_ratio = lab_anchors(centers_bgr_new, ratios)
     cls = nearest_anchor_class(lab, anchors, anchor_cluster)
     counts = np.bincount(cls.reshape(-1), minlength=centers_lab.shape[0]).astype(np.int64)
     shares = counts.astype(np.float64) / float(cls.size)
+
+    # 语义：先对未合并中心分类，再让被吸收簇继承幸存簇的类别。用 centers_lab
+    # （k-means 精确中心）而不是 centers_bgr_new 反算，避免 uint8 往返的舍入
+    # 把恰好压在阈值上的簇判歪；合并只改写 center，不改「它是什么颜色」。
+    cluster_class = map_clusters(centers_lab, config)
+    for _i in np.flatnonzero(merged):
+        _cand = np.flatnonzero(~merged & np.all(centers_bgr_new == centers_bgr_new[_i],
+                                               axis=1))
+        if _cand.size:
+            cluster_class[_i] = cluster_class[int(_cand[0])]
+    class_ids = cluster_class[cls].astype(np.uint8)
     return {
         "cls": cls,
         "centers_bgr": centers_bgr_new.astype(np.uint8),
@@ -694,6 +736,11 @@ def classify_anchored(rgb, k=4, ratios=(0.6, 0.8, 1.0, 1.2), dl=18.0,
         "centers_lab": centers_lab,
         "anchor_cluster": anchor_cluster,
         "anchor_ratio": anchor_ratio,
+        "cluster_class": cluster_class.astype(np.uint8),
+        "class": class_ids,
+        "class_shares": (np.bincount(class_ids.reshape(-1),
+                                     minlength=len(CLASS_NAMES)).astype(np.float64)
+                         / float(class_ids.size)),
     }
 
 
@@ -734,10 +781,31 @@ def _synth_five_colours(w=200, h=200):
     return img
 
 
+def _synth_pale_warm(w=160, h=160):
+    """深蓝满幅底 + 奶油 + 中灰：复现「浅暖色进不了 GOLD」的那张图的骨架。
+
+    三色取自实测的簇心（``_reports/artpcb/work/probe_repro.py``）：
+
+      深蓝底   (37, 54, 88)     L*22.6  b*-22.8  chroma 23.3  -> DEEPBLUE
+      中灰     (155, 162, 173)  L*66.2  b* -6.7  chroma  6.7  -> WHITE（不许变金）
+      奶油     (242, 232, 216)  L*91.9  b* +9.4  chroma  9.4  -> 该是 GOLD
+
+    奶油是关键：它 a*≈0 且 chroma 只有 9.4，所以默认 ``gold_chroma=20`` 下两个
+    warm 子句都不成立，落进 WHITE（丝印）—— 这就是「配置给对了也分不对」。
+    """
+    img = np.empty((h, w, 3), np.uint8)
+    img[:, :] = (37, 54, 88)
+    img[h // 3:2 * h // 3, :] = (155, 162, 173)
+    img[2 * h // 3:, :] = (242, 232, 216)
+    return img
+
+
 def selftest(verbose=True):
     fails = []
+    names = []
 
     def check(name, ok, detail=""):
+        names.append(name)
         if ok:
             if verbose:
                 print("  [ok  ] %s %s" % (name, detail))
@@ -850,7 +918,61 @@ def selftest(verbose=True):
           "mode=%s counts=%s sum=%.6f" % (r4a["mode"], r4a["counts"].tolist(),
                                           float(r4a["shares"].sum())))
 
-    total = 16
+    # ---- 浅暖色（奶油）必须能进 GOLD，而且只许靠 config 进 ----------------
+    # 反证结构：同一张图、同一组簇心，只改 gold_chroma。
+    #   默认 20  -> 奶油 chroma 9.4 < 20 且 a*≈0 < 6  => WHITE，gold 占比 0
+    #   覆盖 8.0 -> chroma 9.4 >= 8                     => GOLD
+    # 中间灰 chroma 6.7 在两种设置下都必须是 WHITE（8.0 不许把灰吃成金）。
+    imgw = _synth_pale_warm()
+    sw_default = classify_anchored(imgw, k=3, seed=0)
+    gold_default = float(sw_default["class_shares"][GOLD])
+    check("pale_warm_default_lands_in_white",
+          gold_default == 0.0
+          and float(sw_default["class_shares"][WHITE]) > 0.3,
+          "gold=%.4f white=%.4f cluster_class=%s"
+          % (gold_default, float(sw_default["class_shares"][WHITE]),
+             [CLASS_NAMES[int(v)] for v in sw_default["cluster_class"]]))
+
+    sw_cfg = classify_anchored(imgw, k=3, seed=0, config={"gold_chroma": 8.0})
+    gold_cfg = float(sw_cfg["class_shares"][GOLD])
+    check("pale_warm_config_override_reaches_gold",
+          abs(gold_cfg - 1.0 / 3.0) < 0.02,
+          "gold=%.4f (want ~0.333) cluster_class=%s"
+          % (gold_cfg, [CLASS_NAMES[int(v)] for v in sw_cfg["cluster_class"]]))
+
+    # 覆盖只许改「真正暖的浅色」：中性灰两端都必须是 WHITE，而那张图里的
+    # 微蓝灰（155,162,173 = b*-6.7，落在 blue_b 一侧）两端都必须是同一个类
+    # ——「降 gold_chroma 顺手把灰吃成金」与「顺手把蓝灰改成别的」都是回归。
+    neutral = np.empty((90, 90, 3), np.uint8)
+    neutral[:, :] = (163, 163, 163)          # a*=b*=0, L*66
+    n_default = classify_anchored(neutral, k=1, seed=0)
+    n_cfg = classify_anchored(neutral, k=1, seed=0, config={"gold_chroma": 8.0})
+    bluegrey = np.empty((90, 90, 3), np.uint8)
+    bluegrey[:, :] = (155, 162, 173)
+    bg_default = classify_anchored(bluegrey, k=1, seed=0)
+    bg_cfg = classify_anchored(bluegrey, k=1, seed=0,
+                               config={"gold_chroma": 8.0})
+    check("override_only_moves_the_pale_warm",
+          int(n_default["class"].mean()) == WHITE
+          and int(n_cfg["class"].mean()) == WHITE
+          and _sha(bg_default["class"]) == _sha(bg_cfg["class"]),
+          "neutral default=%d cfg8=%d (want WHITE=%d); bluegrey %s vs %s"
+          % (int(n_default["class"].mean()), int(n_cfg["class"].mean()), WHITE,
+             CLASS_NAMES[int(bg_default["class"][0, 0])],
+             CLASS_NAMES[int(bg_cfg["class"][0, 0])]))
+
+    # 类编号字段的契约：dtype uint8、形状、占比和为 1、且与 cls 一致。
+    check("class_fields_contract",
+          r4a["class"].shape == img4.shape[:2]
+          and r4a["class"].dtype == np.uint8
+          and r4a["cluster_class"].shape == (4,)
+          and abs(float(r4a["class_shares"].sum()) - 1.0) < 1e-9
+          and np.array_equal(r4a["class"],
+                             r4a["cluster_class"][r4a["cls"]]),
+          "class=%s shares_sum=%.9f"
+          % (r4a["class"].shape, float(r4a["class_shares"].sum())))
+
+    total = len(names)
     print("SELFTEST=%s (%d checks, %d failed)"
           % ("PASS" if not fails else "FAIL", total, len(fails)))
     return 0 if not fails else 1

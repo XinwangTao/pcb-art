@@ -1,4 +1,4 @@
-# pcb-art / run.ps1 - run the whole generator, stop at the first red stage.
+﻿# pcb-art / run.ps1 - run the whole generator, stop at the first red stage.
 #
 #   pwsh -NoProfile -File pcb-art\run.ps1                  # full pipeline (cache ON)
 #   pwsh -NoProfile -File pcb-art\run.ps1 -From s3_art     # resume from a stage
@@ -257,6 +257,68 @@ if ($isolated -and $harvestOut) {
     Write-Host "ISOLATED harvest: out=$harvestOut work=$harvestWork exit=$code" -ForegroundColor Yellow
     Set-Location $root
     Remove-Item -Recurse -Force $stageRoot
+}
+
+# ---------------------------------------------------------------------------
+# board-manifest.json：让「本板 0 器件」这个事实**可见**，而不是靠外部补文件
+#
+# 为什么必须由流水线自己产出（2026-12-10 实测）：`fabcheck` 在没有 manifest 时
+# 按 **active** 板处理，于是 `out\lineart\` 这种手工放了 manifest 的目录退 0，
+# 而同一次运行 harvest 出来的 `out\final\02-lineart\`（干净重跑、没人补 manifest）
+# 退 1 —— 报 6 条阻断，全是 BOM.xlsx / PnP.csv / Netlist.json / Board.pdf /
+# TestPoints / 钻孔 这些「本板 0 器件所以本就不存在」的东西。
+# 这不是「板有问题」，是**声明没跟上产线**，而这正是 AGENTS.md 铁律②
+# 「不存在的东西必须在结论上可见」要消灭的那类误读。
+#
+# 只写事实、不伪造：boardClass 由实测决定（有没有铜/器件），
+# declaredAbsent 是固定的七项装配类产物，rationale 里写清为什么它们不存在。
+# 绝不写 emptyLayers —— 那是 structural 专用，本项目没有 structural 板。
+if ($code -eq 0) {
+    $manDirs = @()
+    if ($isolated -and $harvestOut) { $manDirs += $harvestOut }
+    else { $manDirs += (Join-Path $art "out") }
+
+    foreach ($md in $manDirs) {
+        if (-not (Test-Path $md)) { continue }
+        $manPath = Join-Path $md "board-manifest.json"
+        # 已经有人写过就不覆盖（尊重更详细的 rationale）
+        if (Test-Path $manPath) {
+            Write-Host "board-manifest.json 已存在，保留：$manPath" -ForegroundColor DarkGray
+            continue
+        }
+        # 实测：铜图元数（决定这是不是一块「有铜的装饰板」）
+        $gtlPx = 0
+        $gtl = Join-Path $md "gerber\art.gtl"
+        if (Test-Path $gtl) {
+            $gtlPx = (Get-Content $gtl -ErrorAction SilentlyContinue |
+                      Select-String -Pattern 'D01' -AllMatches |
+                      Measure-Object).Count
+        }
+        $gko = Join-Path $md "gerber\art.gko"
+        $boardOk = Test-Path $gko
+        # ⚠ 中文必须用 here-string（@'...'@），不能在双引号字符串里做多行 `+` 拼接：
+        # PowerShell 会把全角冒号 `：` 所在的表达式边界判错，报
+        # 「表达式中缺少右括号」的 ParserError（2026-12-10 实测，整个 run.ps1 因此跑不起来）。
+        # here-string 是字面量，不解析 $ 与转义，最稳。需要插值的地方单独拼。
+        $rationaleText = @'
+本板由 pcb-art 六段流水线从一张图片生成，是 0 器件装饰性艺术板：无网络、无贴片器件、无测试点。铜层是画面本身（非电路），本目录 gerber\art.gtl 实测 __GTL__ 个 D01 图元。BOM/PnP/Netlist/TestPoints/Board.pdf/钻孔/钢网 从未生成——它们对 0 器件板不存在，属正确的物理状态，不是导出漏项；按 pcb-auto\docs\BOARD-MANIFEST.md 的口径在此声明抑制。本板未使用 structural / emptyLayers 声明（那会把有铜的板谎报成结构件）。
+'@
+        $rationaleText = $rationaleText.Replace('__GTL__', [string]$gtlPx).Trim()
+        if (-not $boardOk) { $rationaleText += ' 注意：本目录缺 art.gko，板框未产出。' }
+        $man = [ordered]@{
+            schemaVersion  = 1
+            boardClass     = 'decorative'
+            declaredAbsent = @('bom', 'pnp', 'netlist', 'board_pdf',
+                               'testpoints', 'drill', 'steel_paste')
+            rationale      = $rationaleText
+        }
+        # ⚠ 只写这 5 个字段。fabcheck 对未知字段是 **fail closed**（整份声明作废、
+        # 一切按默认 active 板判）—— 加一个 generator/generatedAt 就白写了。
+        # 实测（2026-12-10）：多写 generator + generatedAt ⇒ manifest.invalid 阻断，
+        # 5 块板 fabcheck 全从 exit 0 退回 exit 1。时间戳这类元数据不要塞进来。
+        ($man | ConvertTo-Json -Depth 4) | Set-Content -Path $manPath -Encoding utf8
+        Write-Host "board-manifest.json 已生成（decorative, GTL=$gtlPx D01）：$manPath" -ForegroundColor DarkGray
+    }
 }
 
 # 临时 junction 清理。必须用 Directory::Delete(link, recursive:false)：

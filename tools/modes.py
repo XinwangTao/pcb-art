@@ -32,7 +32,10 @@ import geo
 
 __all__ = ["detect_image_mode", "lineart_silhouette", "halftone_feasibility"]
 
-MODES = ("fullcolor", "lineart", "flat", "halftone", "tonal")
+MODES = ("fullcolor", "lineart", "flat", "halftone", "tonal", "padart")
+# padart（沉金焊盘点阵 + 45° 斜线段，见 tools/art_padart.py）**不会被自动判出**：
+# 与 tonal 同一条理由 —— 自动判错的代价不对称。检测器只在 evidence 里给
+# `padart_hint`，由 cfg `imageMode:"padart"` 显式启用。
 
 
 def _gray(rgb):
@@ -214,6 +217,76 @@ def detect_image_mode(rgb, cls_map=None, max_side=1024):
         "note": ("这张图是连续调（照片级渲染），五类语义只会用它的一两种颜色。"
                  "若要保留明暗，设 cfg imageMode=\"tonal\"（明度→铜密度 + 梯度脊线）。"
                  ) if _hint else "非连续调，按当前 mode 即可",
+    }
+    # ---- padart_hint：沉金焊盘点阵 + 45° 斜线段的**建议**，不改 mode ------
+    # 为什么不直接判 padart：与 tonal 完全同一条理由（代价不对称）。误判成
+    # fullcolor 只是「按五类语义处理」；误判成 padart 会把平涂撞色/近白图铺成
+    # 一片均匀网点 —— 比原来的色块更差，而且是不可逆的画面损坏。
+    #
+    # ⚠ 本 hint 只是**检测尺度上的快速预览**（`detect_scale` 见上，hf 不是尺度
+    # 不变的量，所以这里记的是「该尺度下」的读数）。真正的裁定在
+    # `art_padart._suitability()`：全分辨率、同一张图上、与点阵参数一起算，
+    # 不满足时 `derive()` 直接返回 art=None 退回五类语义。两者判据同一套含义，
+    # 但**门在 art_padart 里**，本 hint 不参与任何判定。
+    #
+    # 判据（4 张样本实测标定：渐变猫命中；基准板插画 / 平涂撞色 / 纯白图全不命中）：
+    #   · 主体明度标准差 ≥ 15      —— 有层次可表达（纯色/近白图 std≈0）
+    #   · 中间调占比 ≥ 0.35（70<L<200）
+    #   · 高频像素占比 ≥ 0.02      —— 有细节可拆（平涂图只有色块边界）
+    #   · 主色相占比 ≥ 0.80        —— 单色相 ⇒ 一种材料（沉金）能承载整个画面
+    #   · 平均饱和度 ≤ 0.90        —— 纯饱和色（≈1.0）几乎只出现在平涂/矢量图上
+    _gx = np.zeros_like(g)
+    _gy = np.zeros_like(g)
+    if g.shape[1] > 1:
+        _gx[:, :-1] = np.abs(np.diff(g, axis=1))
+    if g.shape[0] > 1:
+        _gy[:-1, :] = np.abs(np.diff(g, axis=0))
+    _gd = np.maximum(_gx, _gy)
+    _pm = np.asarray(_subj, bool)
+    _p_std = float(_L.std()) if _L.size else 0.0
+    _p_mid = float(((_L > 70.0) & (_L < 200.0)).mean()) if _L.size else 0.0
+    _p_hf = float((_gd[_pm] >= 8.0).mean()) if _pm.any() else 0.0
+    _p_sat = float(s[_pm].mean()) if _pm.any() else 0.0
+    # 主色相占比（30° 分桶；只看彩度 >0.25 的像素；没有彩度像素 ⇒ 灰度图，记 1.0）
+    _mx = small.astype(np.float32).max(axis=2)
+    _mn = small.astype(np.float32).min(axis=2)
+    _d = np.maximum(_mx - _mn, 1e-6)
+    _r = small[..., 0].astype(np.float32)
+    _gg = small[..., 1].astype(np.float32)
+    _bb = small[..., 2].astype(np.float32)
+    _hue = np.zeros_like(_d)
+    _m0 = (_mx == _r)
+    _hue[_m0] = ((_gg - _bb) / _d)[_m0] % 6.0
+    _m1 = (_mx == _gg) & (_mx != _r)
+    _hue[_m1] = ((_bb - _r) / _d)[_m1] + 2.0
+    _m2 = (_mx == _bb) & (_mx != _r) & (_mx != _gg)
+    _hue[_m2] = ((_r - _gg) / _d)[_m2] + 4.0
+    _hue = (_hue * 60.0) % 360.0
+    _chrom = _pm & (s > 0.25)
+    if _chrom.any() and float(_chrom.sum()) / max(int(_pm.sum()), 1) >= 0.05:
+        _c = np.bincount((_hue[_chrom] // 30).astype(int) % 12,
+                         minlength=12).astype(float)
+        _p_hue = float((_c / _c.sum()).max())
+    else:
+        _p_hue = 1.0
+    _p_ok = bool(_p_std >= 15.0 and _p_mid >= 0.35 and _p_hf >= 0.02
+                 and _p_hue >= 0.80 and _p_sat <= 0.90)
+    ev["padart_hint"] = {
+        "suggest": _p_ok,
+        "luma_std": round(_p_std, 3),
+        "mid_tone_share": round(_p_mid, 4),
+        "hf_share": round(_p_hf, 5),
+        "hue_dominance": round(_p_hue, 4),
+        "mean_saturation": round(_p_sat, 4),
+        "measure_scale": int(k),
+        "criteria": ("luma_std>=15 and mid_tone_share>=0.35 and hf_share>=0.02 and "
+                     "hue_dominance>=0.80 and mean_saturation<=0.90"),
+        "note": ("这张图是连续调、单色相、有细节可拆：适合用沉金焊盘点阵 + 45° 斜线段"
+                 "表达（设 cfg imageMode=\"padart\"）。真正的适用性裁定在 "
+                 "art_padart._suitability()（全分辨率、按实际 pitch 算块均值熵 + 色相"
+                 "主导度），本 hint 只是检测尺度上的粗判，不参与任何判定。") if _p_ok else
+                ("不建议 padart：明度层次/色相/细节结构不满足焊盘点阵成立的条件"
+                 "（平涂撞色、多色相插画、近白图都会被它挡掉）。"),
     }
     return mode, ev
 

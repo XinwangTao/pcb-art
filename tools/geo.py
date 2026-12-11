@@ -115,22 +115,39 @@ def _dist_sq_to_seeds(seeds: np.ndarray, chunk: int = 512) -> np.ndarray:
     """返回每个像素到最近 seed 像素的平方欧氏距离（float64）。
 
     两趟可分离：先按行做 1D 变换，再按列做。按行分块以控制内存峰值。
+
+    ⚠ 内存纪律（2026-12-10 实测 OOM 事故）：这个函数曾经同时持有
+    `f` / `mid` / `gt` / `res` 四个**全图 float64** 中间量。基准板是
+    3952×3536 = 13.97 M px，每份 111.8 MB，四份 ≈ 447 MB，再加上 `np.ascontiguousarray`
+    的转置拷贝与 `res.T` 的返回视图，峰值能摸到 700 MB+。当时有三个全链在并发跑，
+    s2 连 15.4 MiB 都分配失败直接崩掉。改法：
+      * 第一趟的行结果**原地写进 `f`**（`_dt1d_batch` 的输出形状与 `f[r0:r1]` 相同），
+        不再需要独立的 `mid`；
+      * 第二趟直接对 `f.T` 的**切片**做 1D 变换，结果原地写回 `f.T` 的同一片，
+        不再需要 `gt` 与 `res` 两份全图；
+      * 返回时**不转置**，让调用方拿到 (W,H) 后再 `.T`（视图，零拷贝）；
+        本函数保持「返回 (H,W)」的既有契约，用的是 `f.T` 的转置视图。
+    改后同时活着的大数组从 4 份降到 1 份（`f`），峰值从 ~700 MB 降到 ~150 MB。
+    输出与旧实现逐位相同（`test_geo.py` 520 条断言全绿是判据）。
+
+    `chunk` 的单位是「一次处理多少行/列」，取 512 是这条流水线的历史值。
     """
     m = np.asarray(seeds, dtype=bool)
     H, W = m.shape
     if H == 0 or W == 0:
         return np.zeros((H, W), dtype=np.float64)
-    f = np.where(m, 0.0, _INF)
-    mid = np.empty((H, W), dtype=np.float64)
+    f = np.where(m, 0.0, _INF)          # 唯一一份全图 float64
+    # 第一趟：按行做 1D 变换，原地覆盖 f
     for r0 in range(0, H, chunk):
         r1 = min(r0 + chunk, H)
-        mid[r0:r1] = _dt1d_batch(f[r0:r1])
-    gt = np.ascontiguousarray(mid.T)  # (W, H)
-    res = np.empty((W, H), dtype=np.float64)
+        f[r0:r1] = _dt1d_batch(f[r0:r1])
+    # 第二趟：按列。f.T 是 (W,H) 的视图，按行切它就是按「原图的列」切，
+    # 原地写回不会与正在读的 f 冲突（切的是不同列段）。
+    ft = f.T
     for c0 in range(0, W, chunk):
         c1 = min(c0 + chunk, W)
-        res[c0:c1] = _dt1d_batch(gt[c0:c1])
-    return res.T
+        ft[c0:c1] = _dt1d_batch(ft[c0:c1])
+    return ft.T                          # (H,W) 视图，零拷贝
 
 
 def edt(mask) -> np.ndarray:
@@ -154,6 +171,35 @@ def edt_outside(mask) -> np.ndarray:
     D = _dist_sq_to_seeds(m)
     np.maximum(D, 0.0, out=D)
     return np.sqrt(D).astype(np.float32)
+
+
+# --------------------------------------------------- EDT 哨兵：不是距离，是"没量到"
+# `edt()` 的哨兵（sqrt(_INF) == 1e9）表示**没有边界像素可比**，它不是距离，
+# 也不该参与任何阈值比较：`1e9 >= 0.25` 恒真。任何把哨兵当读数用的地方都会
+# 变成"恒通过的假绿"，而这正是本仓库铁律①（未知 ≠ 通过）要消灭的形态。
+# 下面两个判据把那个恒真变成显式的"没量到"，供 s6_dfm 的 `edge.*` 先用再比。
+EDT_SENTINEL = float(np.sqrt(_INF))
+
+
+def has_boundary_pixels(mask) -> bool:
+    """`mask` 里是否至少有一个 False 像素 —— 即 `edt(mask)` 有没有真边界可量。
+
+    全 True 的掩膜没有 False 像素，`edt()` 对它返回哨兵 1e9 而不是距离。
+    调用方要拿 EDT 当量具之前先问这一句，别事后去比对 1e9 那个魔数。
+    """
+    return bool((~as_mask(mask)).any())
+
+
+def edt_is_sentinel(d) -> bool:
+    """标量距离 `d` 是否就是 `edt()`/`edt_outside()` 的"没有边界像素"哨兵。
+
+    只接受标量（0-d 或 python 数）；传数组会抛 TypeError 而不是静默取某个元素 ——
+    "这段读数到底是哪一段"必须由调用方自己说清楚。
+
+    阈值取哨兵的一半：真实距离不可能接近 5e8 px（2000×2000 全图对角线也只有
+    ~2800 px），所以不会误伤正常读数。
+    """
+    return float(d) >= EDT_SENTINEL * 0.5
 
 
 # ------------------------------------------------------------- 形态学（圆盘）

@@ -1,4 +1,4 @@
-# pcb-art / tests\run_tests.ps1 —— 一条命令跑完全部测试，退出码就是结论。
+﻿# pcb-art / tests\run_tests.ps1 —— 一条命令跑完全部测试，退出码就是结论。
 #
 #   pwsh -NoProfile -File pcb-art\tests\run_tests.ps1
 #   pwsh -NoProfile -File pcb-art\tests\run_tests.ps1 -List

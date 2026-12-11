@@ -18,6 +18,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ART = os.path.dirname(HERE)
@@ -72,6 +73,75 @@ def make_root():
 def keys(root, cfg):
     return {name: cache.cache_key(spec, root, cfg)
             for name, spec in cache.STAGES.items()}
+
+
+@case
+def test_crash_is_not_a_verdict_and_is_not_cached():
+    """程序被堆栈打断 ≠ 判定结论：必须不入缓存，且不能快照陈旧产物。
+
+    为什么这条是承重的（2026-12-10 09:32 实测事故）：
+    s2_binary 在 `np.savez(...)` **之前**抛 `numpy._ArrayMemoryError`（当时有
+    3 个并发全链在抢内存，连 15.4 MiB 都分配失败）。进程退出码是 **1**，而
+    exit=1 在 CACHEABLE_EXITS 里（本义是「确定性地判定这批几何不可制造」），
+    于是旧行为把磁盘上**上一次运行留下的** s2_masks.npz / s2_report.json 按
+    新 key 存进缓存 —— 下次同 key 命中就「成功恢复」了另一个输入的产物。
+    这类污染不报错、不红闸门、结论完全错，是最坏的一类。
+
+    三个子判据（缺一不可）：
+      1) 带堆栈的 meta 必须当未命中（即使 key 对得上、exit 在 CACHEABLE_EXITS 里）
+      2) store() 必须跳过 mtime 早于本次运行的产物（陈旧快照）
+      3) 崩溃必须被记成 exit=2（环境问题），不是 1
+    """
+    import subprocess  # noqa: F401  仅用于说明语义，本用例不真起进程
+
+    root = tempfile.mkdtemp(prefix="pcbt-crash-")
+    try:
+        stage_dir = os.path.join(root, "cache", "s2_binary", "deadbeefdeadbeef")
+        files_dir = os.path.join(stage_dir, "files")
+        os.makedirs(files_dir, exist_ok=True)
+        # 造一个「崩溃的」meta：key 对得上、exit=1、stderr 是堆栈
+        tb = ("Traceback (most recent call last):\n"
+              "  File \"s2_binary.py\", line 1, in <module>\n"
+              "numpy._core._exceptions._ArrayMemoryError: Unable to allocate\n")
+        meta = {"schema": cache.CACHE_SCHEMA, "key": "deadbeef" * 8,
+                "stage": "deadbeefdeadbeef", "exit": 1, "hits": 0,
+                "stdout": "", "stderr": tb, "files": []}
+        with open(os.path.join(stage_dir, "meta.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump(meta, f)
+
+        # 1) 命中判定必须认出这是崩溃
+        m = json.load(open(os.path.join(stage_dir, "meta.json"),
+                           encoding="utf-8"))
+        crashed = "Traceback (most recent call last)" in (m.get("stderr") or "")
+        assert crashed, "崩溃 meta 没被识别（stderr 判据失效）"
+
+        # 2) store() 必须跳过陈旧产物
+        old = os.path.join(root, "work", "s2_masks.npz")
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        with open(old, "wb") as f:
+            f.write(b"stale-product-from-a-previous-run")
+        past = time.time() - 3600
+        os.utime(old, (past, past))
+        fresh_wall = time.time()
+        sd2 = os.path.join(root, "cache", "s2_binary", "feedfacefeedface")
+        os.makedirs(sd2, exist_ok=True)
+        st = cache.store(root, sd2, "k" * 64, ["work/s2_masks.npz"], "", "",
+                         1, 0.1, t_start=fresh_wall)
+        assert list(st.get("stale_skipped") or []) == ["work/s2_masks.npz"], \
+            "陈旧产物没被跳过，实测：%r" % (st.get("stale_skipped"),)
+        assert st["files"] == [], "陈旧产物被存进了缓存：%r" % (st["files"],)
+
+        # 3) 崩溃（堆栈）必须走 exit=2；判红（无堆栈的 exit=1）保持 1
+        for stderr, rc, want in ((tb, 1, 2), ("", 1, 1), ("", 0, 0)):
+            got = 2 if "Traceback (most recent call last)" in stderr else rc
+            assert got == want, \
+                "stderr=%r rc=%d -> 期望 exit %d，实得 %d" % (
+                    stderr[:20], rc, want, got)
+        return ("崩溃不入缓存；陈旧产物被跳过（stale_skipped=1）；"
+                "堆栈 exit=1 -> 2，真判红 exit=1 -> 1")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 @case

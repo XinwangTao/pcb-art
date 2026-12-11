@@ -14,12 +14,12 @@
 为什么这些用例重要（一句话）：``bgmodel``/``modes`` 是「near-white 白底假设」
 的替代品，而那条假设在 3/4 张语料图上让整幅画面变成板（inflate 最高 +87.5 pp）。
 """
+import json
 import os
 import sys
 import time
 
 import numpy as np
-
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "tools"))
 
@@ -130,11 +130,16 @@ def test_background_generalises_white_case():
 # 3. 半调（04-halftone 的最小复现）+ 可行性算术
 # --------------------------------------------------------------------------
 def _dot_grid(h, w, pitch, radius, bg_rgb=(20, 40, 120), fg_rgb=(0, 0, 0)):
+    """规则网点阵列。**向量化**：早期版本用 python 双循环逐点画圆，1200×1200 的
+    夹具本身就要 700+ 秒 —— 那会把「测试 12 秒」变成「测试 13 分钟」，而它测的
+    东西一点没变。夹具慢和被测代码慢是两件事，别混。
+    """
     a = canvas(h, w, bg_rgb)
     yy, xx = np.mgrid[0:h, 0:w]
-    for cy in range(pitch, h, pitch):
-        for cx in range(pitch, w, pitch):
-            a[(yy - cy) ** 2 + (xx - cx) ** 2 <= radius * radius] = fg_rgb
+    # 每个像素到最近格点的距离（平移到格点中心）
+    dy = (yy - pitch // 2) % pitch - pitch // 2
+    dx = (xx - pitch // 2) % pitch - pitch // 2
+    a[dy * dy + dx * dx <= radius * radius] = fg_rgb
     return a
 
 
@@ -233,16 +238,132 @@ def test_detection_is_fast():
 # 6. 孔洞回填（否则 s6 的 gko.one_piece 会因为多件判红）
 # --------------------------------------------------------------------------
 def test_subject_fills_holes():
-    """主体内的封闭背景必须回填成主体 —— 否则板上有真孔、且板被切成多件。"""
-    a = canvas(200, 200, (255, 255, 255))
-    a[50:150, 50:150] = (0, 0, 0)
-    a[90:110, 90:110] = (255, 255, 255)     # 主体中间挖个白洞
-    bg = bgmodel.border_connected_background(a)
+    """主体内的封闭背景必须回填成主体 —— 否则板上有真孔、且板被切成多件。
+
+    ⚠ 这条用例曾经是**假量具**（独立复核 P2 发现）：原来的 fixture 用
+    ``border_connected_background`` 生成 bg_mask，而它**不会**把「不与边框连通的
+    内部白洞」标成背景（这是对的：那个洞在语义上是主体内部）。于是
+    ``subj = (bg == 0)`` 天生就在洞里是 1，``fill_holes`` 成了 no-op ——
+    把 ``fill_holes`` 整行删掉，测试仍然绿。
+
+    正确的 fixture 必须**直接构造**带内部背景区的 bg_mask（模拟「上游把主体内部
+    判成了背景」这个真实情形），再断言 subject_from_bg 把它回填。
+    独立复核已验证：删掉 fill_holes 时 subj[100,100] 会变成 0（0 vs 1 的差别）。
+    """
+    h, w = 200, 200
+    bg = np.ones((h, w), np.uint8)          # 整幅先是背景
+    bg[50:150, 50:150] = 0                  # 中间一大块主体
+    bg[90:110, 90:110] = 1                  # 主体内部有一块「被误判成背景」的洞
     subj = bgmodel.subject_from_bg(bg)
     check("11-hole-filled", bool(subj[100, 100] == 1),
-          f"subj[100,100]={int(subj[100,100])}（洞没回填 ⇒ 板会被切成多件）")
+          f"subj[100,100]={int(subj[100,100])}"
+          f"（洞没回填 ⇒ 板会被切成多件；删掉 geo.fill_holes 这条必须变红）")
     lab, n = geo.label(subj, 8)
     check("11-single-piece", int(n) == 1, f"components={int(n)}")
+
+
+def test_subject_fills_holes_via_connected_bg():
+    """端到端版：真实链路（bgmodel → subject_from_bg）在生产输入上的行为。
+
+    与上一条分工明确：上一条钉 `subject_from_bg` 的**契约**（内部背景必须回填），
+    这一条钉**整条链**在「白底 + 黑框 + 框内图形」上的结果。两条一起才能覆盖
+    「函数对 / 链路对」两件事。
+    """
+    h, w = 200, 200
+    a = canvas(h, w, (255, 255, 255))
+    a[40:160, 40:160] = (0, 0, 0)           # 实心块（内部若有白洞，链路必须填掉）
+    a[95:105, 95:105] = (255, 255, 255)     # 主体中间的白洞（不与边框连通）
+    bg = bgmodel.border_connected_background(a)
+    subj = bgmodel.subject_from_bg(bg)
+    check("12-chain-hole-filled", bool(subj[100, 100] == 1),
+          f"subj[100,100]={int(subj[100,100])}")
+    check("12-chain-not-whole-frame", float(subj.mean()) < 0.75,
+          f"subject_share={float(subj.mean()):.4f}")
+
+
+def test_padart_is_explicit_only():
+    """padart 只能由 cfg 显式启用：检测器**永不**返回它，但必须给 ``padart_hint``。
+
+    为什么这条值得钉（与 tonal 同一条理由的落地）：``padart``（沉金焊盘点阵 +
+    45° 斜线段，``tools/art_padart.py``）会自动给画面「铺点」。自动判错的代价
+    不对称 —— 误判成 fullcolor 只是信息少一点；误判成 padart 会把平涂/撞色图
+    铺成一片均匀网点，画面直接坏掉。所以：
+
+      1. ``MODES`` 必须含 ``"padart"``（否则 cfg 的 imageMode 校验/文档与实现脱节）；
+      2. ``detect_image_mode`` 的返回值**永远**不是 ``"padart"``；
+      3. 每张图的 evidence 里必须有 ``padart_hint``，且带可复算的读数
+         （``luma_std`` / ``mid_tone_share`` / ``hf_share`` / ``hue_dominance``）。
+
+    反证：把检测器改成能返回 ``"padart"``，第 2 条立刻变红。
+    """
+    check("13-padart-in-modes", "padart" in modes.MODES, "MODES=%r" % (modes.MODES,))
+    h = w = 160
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    grad = np.dstack([yy, yy * 0.85 + 20.0, yy * 0.4]).clip(0, 255).astype(np.uint8)
+    flat = canvas(h, w, (230, 0, 120))
+    flat[40:120, 40:120] = (0, 200, 180)
+    white = canvas(h, w, (255, 255, 255))
+    for name, img in (("gradient", grad), ("flat", flat), ("white", white)):
+        mode, ev = modes.detect_image_mode(img)
+        check("13-%s-not-padart" % name, mode != "padart", "mode=%s" % mode)
+        hint = ev.get("padart_hint") or {}
+        need = ("luma_std", "mid_tone_share", "hf_share", "hue_dominance")
+        check("13-%s-hint-present" % name,
+              ("suggest" in hint) and all(k in hint for k in need),
+              "hint keys=%r" % (sorted(hint),))
+
+
+def test_padart_rejects_unsuitable_images():
+    """padart 的「不适合就退回」必须真能退回（不只是文档里写着）。
+
+    这是**负样本断言**（happy path 之外的那一半）：``art_padart.derive()`` 在
+    不满足适用性判据时必须返回 ``{"art": None, ...}``，而 ``s2_binary`` 的接缝对
+    ``art is None`` 与角色键缺失都走默认五类语义（`s2_binary.py:485-489`）。
+
+    两条输入：
+      * 纯白 96×96 —— 没有明暗（std=0、熵=0），任何点阵都只会在白底上铺一层点；
+      * 两色平涂 96×96 —— 撞色（色相 >1 种）且色调只有 2 档，点阵会变成均匀网点。
+
+    反证：把 ``force`` 打开后同一张图必须**不再**返回 None（说明拦截确实由
+    suitable 判据提供，而不是因为别的原因恰好返回 None）。
+    """
+    import art_padart
+    cfg = {"rules": {"min_feature_mm": 0.127, "min_area_mm2": 0.05,
+                     "mask_expand_mm": 0.03, "silk_min_mm": 0.15},
+           "padart": {"quiet": True}}
+    h = w = 96
+    white = canvas(h, w, (255, 255, 255))
+    flat = canvas(h, w, (230, 0, 120))
+    flat[24:72, 24:72] = (0, 200, 180)
+    for name, img in (("white", white), ("flat", flat)):
+        art = np.ones((h, w), bool)          # 主体=整幅（满幅图的最坏情形）
+        # 用真实图当 RGB 来源：把图落到 work/ 下再指过去（derive 从 cfg 读路径）
+        import os
+        from PIL import Image
+        d = os.path.join("pcb-art", "work", "padart")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, "_testmodes_%s.png" % name)
+        Image.fromarray(img).save(p)
+        c = json.loads(json.dumps(cfg))
+        c["padart"]["rgb_path"] = p
+        out = art_padart.derive(np.zeros((h, w), np.uint8), art, c, 40.0)
+        ev = out.get("evidence") or {}
+        suit = ev.get("suitability") or {}
+        check("14-padart-%s-suitable-false" % name, suit.get("suitable") is False,
+              "suitable=%r metrics=%r" % (suit.get("suitable"),
+                                          suit.get("metrics")))
+        check("14-padart-%s-returns-none" % name, out.get("art") is None,
+              "art=%r（必须 None 才能退回五类语义）"
+              % ("None" if out.get("art") is None else "array"))
+        check("14-padart-%s-reason-present" % name,
+              bool(suit.get("reason") or ev.get("fallback")),
+              str(suit.get("reason") or ev.get("fallback"))[:100])
+        # 反证：force=True 时同图必须不再返回 None
+        c2 = json.loads(json.dumps(c))
+        c2["padart"]["force"] = True
+        out2 = art_padart.derive(np.zeros((h, w), np.uint8), art, c2, 40.0)
+        check("14-padart-%s-force-not-none" % name, out2.get("art") is not None,
+              "force=True 时必须真的画（说明上面的 None 是判据给的，不是别的原因）")
 
 
 def main():
@@ -261,6 +382,9 @@ def main():
         test_detection_downscale_invariant,
         test_detection_is_fast,
         test_subject_fills_holes,
+        test_subject_fills_holes_via_connected_bg,
+        test_padart_is_explicit_only,
+        test_padart_rejects_unsuitable_images,
     ]
     for t in tests:
         try:

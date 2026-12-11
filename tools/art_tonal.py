@@ -73,6 +73,17 @@ DEFAULTS = {
     "highlight_max_share": 0.02,
     # 显式指定工作分辨率 RGB（隔离跑法结束后镜像被删时用）
     "rgb_path": None,
+    # 把 evidence 落盘的路径（可选，不设则完全不写文件）。
+    #
+    # 为什么需要这个口子：`s2_binary` 只把 `{"module","roles"}` 写进
+    # `s2_report.json`，本模块返回的 `evidence` 会被**静默丢弃** ——
+    # 可制造性裁定（`feasibility.feasible` / `need_cell_mm`）与抖动读数
+    # （`dither.cells` / `dither.levels` / `luma.quant_levels`）在磁盘上
+    # 没有任何地方可查。那是「信息静默消失」，正是本仓库铁律①/② 要消灭的
+    # 形态（不是崩溃、不是判红，而是结论无从核对）。
+    # `s2_binary.py` 是禁改文件，所以落盘口开在模块侧，且**显式开启**
+    # （默认 None = 行为与历史逐字节相同）。
+    "evidence_path": None,
 }
 
 
@@ -91,7 +102,32 @@ def _opts(cfg):
         else:
             out[k] = v
     out["rgb_path"] = (str(raw["rgb_path"]) if raw.get("rgb_path") else None)
+    out["evidence_path"] = (str(raw["evidence_path"])
+                            if raw.get("evidence_path") else None)
     return out
+
+
+def _write_evidence(o, ev):
+    """把 evidence 落盘（`tonal.evidence_path` 显式开启时才写）。
+
+    **没有任何判定依赖这个文件**：s6 的 `tonal.levels` 门量的是已发出的
+    Gerber（见 tools/s6_dfm.py），这里的 JSON 是给人核对「模块自己声称
+    什么」用的第二份读数。写失败只记一条 `evidence_write_error`，不抛，
+    因为「多写一份报告失败」不该让整条链停。
+    """
+    p = (o or {}).get("evidence_path")
+    if not p:
+        return
+    try:
+        import json
+        d = os.path.dirname(p)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        ev["evidence_path"] = p
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(ev, f, ensure_ascii=False, indent=2, sort_keys=True)
+    except Exception as exc:  # noqa: BLE001 - 诊断信息不该变成崩溃
+        ev["evidence_write_error"] = str(exc)
 
 
 def _load_rgb(shape, cfg):
@@ -337,6 +373,7 @@ def derive(cls, art, cfg, px_per_mm):
     if rgb is None:
         # 没有 RGB 就没有明度，本模块无法工作 —— 显式退回，不许假装
         ev["fallback"] = "no-rgb: 退回单一铜色"
+        _write_evidence(o, ev)
         return {"navy": (art & (cls == 1)).astype(np.uint8) | art.astype(np.uint8) * 0,
                 "gold": empty, "white": empty, "midblue": empty, "evidence": ev}
 
@@ -351,6 +388,7 @@ def derive(cls, art, cfg, px_per_mm):
 
     if not feasible:
         copper = art.copy()
+        _write_evidence(o, ev)
         return {"navy": copper.astype(np.uint8),
                 "gold": empty, "white": empty, "midblue": empty, "evidence": ev}
 
@@ -442,6 +480,7 @@ def derive(cls, art, cfg, px_per_mm):
     # 实测代价：小黄人板框从 674 顶点的剪影退化成 **4 顶点的矩形**，
     # 整块板变成方形（S6 仍然 15/17 全绿，因为方形板本身没有违反任何门）。
     # 所以本模块只**消费** art（用它限定抖动/脊线的作用域），不产出它。
+    _write_evidence(o, ev)
     return {"navy": copper_f, "midblue": mid_f,
             "gold": gold, "white": white,
             "evidence": ev}

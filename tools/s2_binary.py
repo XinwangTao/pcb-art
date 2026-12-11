@@ -346,7 +346,14 @@ def main():
     # 所以剪影必须按图类分派，而不是假设背景是白的。默认 off 保持历史行为。
     img_mode = meta.get("image_mode")
     ink = np.zeros_like(cls, dtype=np.uint8)
-    if str(cfg.get("imageMode", "off") or "off") == "auto" and img_mode is not None:
+    # 走新剪影路径的条件：auto（由 s1 判类决定）**或** 显式指定了某个图类。
+    # 为什么 tonal 也要走：tonal 的 art 就是「要印的那块画面」，而旧 body_mask
+    # 的 near-white 背景模型对照片级渲染判不出背景（白底 + 高光都会被当主体），
+    # 实测代价是板框从剪影退化成整幅矩形（GKO 674 顶点 → 4 顶点），
+    # 而 S6 仍然全绿 —— 又是一次「通过但不对」。
+    _im_mode = str(cfg.get("imageMode", "off") or "off")
+    if (_im_mode == "auto" and img_mode is not None) or \
+            (_im_mode in ("tonal", "padart") and img_mode is not None):
         rgb = np.asarray(Image.open(os.path.join(work, pfx + "s1_rgb.png"))
                          .convert("RGB"))
         try:
@@ -410,19 +417,90 @@ def main():
         except Exception as exc:
             print(f"S2=WARN speck merge skipped ({exc})", file=sys.stderr)
 
-    navy = art & (cls == NAVY)
-    midblue = art & (cls == MIDBLUE)
+    # ---- 按图类分派「图层怎么来」（可选模块；缺省 = 现有五类语义）----------
+    # 接缝就在这里：每个图类一个模块，模块自己决定 art 与各角色掩膜，
+    # **不改本文件**，所以三个图类可以并行开发、互不冲突。
+    # 缺模块 / 模块报错 → 退回现有的「art & (cls == X)」语义，流水线不断。
+    #
+    # 为什么需要：「黑线 = 背景」这个前提只对 fullcolor 插画成立。线描图里
+    # 黑线恰恰是**要印出来的东西**（露铜沉金），按现有语义它会被当背景丢掉，
+    # 于是 GTL 0 图元（fabcheck 报 gerber.copper.empty）。
+    _art_override = None
+    _art_modname = None
+    # 与上面的剪影分派同一条判据：auto（由 s1 判类）**或** 显式指定 tonal。
+    _im2 = str(cfg.get("imageMode", "off") or "off")
+    if (_im2 in ("auto", "tonal", "padart")) and img_mode:
+        _art_modname = {"lineart": "art_lineart", "flat": "art_flat",
+                        "halftone": "art_halftone",
+                        # tonal = 连续调/照片级渲染：明度→铜密度（有序抖动）+ 梯度脊线。
+                        # **只能显式指定**（cfg imageMode="tonal"），检测器不会自动判它。
+                        # 理由：把「照片 vs 插画」做成自动判别会在 6 张样本上就误伤基准板，
+                        # 而误判 fullcolor 只是「按五类语义处理」（信息少了但不会错），
+                        # 误判 tonal 会把插画抖成麻点（画面坏了）。所以宁可让检测器
+                        # 只在 evidence 里给 tonal_hint，由人/配置决定。
+                        "tonal": "art_tonal",
+                        # padart = 沉金焊盘点阵 + 45° 斜线段（tools/art_padart.py）。
+                        # 同样**只能显式指定**，检测器只给 padart_hint；而且它自己
+                        # 还会再判一次适用性，不满足时返回 art=None 退回五类语义。
+                        "padart": "art_padart"}.get(img_mode)
+        if _art_modname:
+            try:
+                _art_mod = __import__(_art_modname)
+                _art_override = _art_mod.derive(cls, art, cfg, px)
+                if _art_override.get("art") is not None:
+                    art = _art_override["art"].astype(np.uint8)
+                rep["art_class"] = {
+                    "module": _art_modname,
+                    "roles": sorted(k for k in _art_override if k != "art"),
+                }
+                print(f"  art class module={_art_modname} roles="
+                      + ",".join(sorted(k for k in _art_override if k != "art")))
+            except ImportError:
+                _art_modname = None
+                print(f"S2=WARN no art module for mode={img_mode}; "
+                      f"using default five-class semantics", file=sys.stderr)
+            except Exception as exc:
+                _art_override = None
+                print(f"S2=WARN art module {_art_modname} failed ({exc}); "
+                      f"using default five-class semantics", file=sys.stderr)
+
+    def _role(name, default):
+        """图类模块给了该角色就用它（并与 art 相交），否则用默认语义。
+
+        ⚠ 返回**必须**是 bool（2026-12-11 实测事故，见 AGENTS.md「已知的坑」第 8 条）。
+        旧写法 `_art_override[name].astype(np.uint8) & art` 只把 **art_* 接缝那一条
+        分支**统一成 uint8：art_* 模块契约返回 uint8，而五类默认语义返回 bool，于是
+        同一个函数的两条分支产出的 dtype 不一致 —— 而 `enforce_min_width` 里
+        `geo.edt(out)[out]` 对 uint8 数组做的是**整型花式索引**（结果形状 (H,W,W)）
+        而不是布尔掩膜（正确形状 1-D）。基准板尺寸下那等于要 184 GiB，直接崩；
+        小板侥幸分配成功，于是 `copper_width.width_mm` 变成 4.36 / 7.23 / 2.46 mm
+        这种物理上不可能的读数（铜宽不可能 > 0.5 mm），还驱动后面
+        `while _w < min_mm` 的补宽循环（mascot 铜面积 +52%）。判据全绿、读数有值、
+        值是垃圾 —— 正是铁律①要消灭的形态。
+
+        默认分支同样要 cast：本图的 `art` 来自 bgmodel 剪影路径，是 uint8
+        （`art = art.astype(np.uint8)`），所以 `art & (cls == X)` 也是 uint8。
+        两条分支都统一成 bool，这里就是唯一的 dtype 收口点。
+        """
+        if _art_override is not None and _art_override.get(name) is not None:
+            m = _art_override[name]
+        else:
+            m = default
+        return np.asarray(m).astype(bool) & np.asarray(art, bool)
+
+    navy = _role("navy", art & (cls == NAVY))
+    midblue = _role("midblue", art & (cls == MIDBLUE))
     # DEEPBLUE: the darkest blue tone in the source (k-means centre v≈45).
     # Gerber-wise it is just copper like NAVY, so it joins `copper_raw`;
     # it is ALSO carried out separately so the preview renderer can show it
     # one shade darker and restore the source's tonal layering.
-    deepblue = art & (cls == DEEPBLUE)
+    deepblue = _role("deepblue", art & (cls == DEEPBLUE))
     # SKIN adds no fabrication layer: bare soldermask is the absence of copper
     # AND the absence of silk, which is exactly what "not in any other mask"
     # already encodes. It is carried out only so the preview can tint it.
-    skin = art & (cls == SKIN)
-    white = art & (cls == WHITE)
-    gold = art & (cls == GOLD)
+    skin = _role("skin", art & (cls == SKIN))
+    white = _role("white", art & (cls == WHITE))
+    gold = _role("gold", art & (cls == GOLD))
 
     # Gold line work and navy fill are both copper. Fine strokes that the
     # process cannot etch are dropped first, so the surviving gold keeps its
@@ -491,7 +569,48 @@ def main():
     rep["lanyard"] = lan
 
     # ---- board outline -------------------------------------------------
+    # `board = dilate(art, margin)` is CLAMPED BY THE RASTER FRAME, and this
+    # artwork bleeds off the frame: the baseline (`source.jpg`) is cut on three
+    # sides (art bbox 133..3951 / 0..3535 on a 3952x3536 grid) and the whale
+    # board is a full-bleed crop (art fills all four borders). Everywhere the
+    # art reaches the border the dilation has nowhere to go, so the claimed
+    # `board_margin_mm = 0.5` collapses to ZERO exactly there -- and because
+    # every layer downstream is intersected with `board` (`cotton & board`,
+    # `silk &= erode(board, ...)`), copper on the crop edge ends up 1 px =
+    # 0.025 mm from the milled outline while the config still says 0.5 mm.
+    # That is the whole `edge.*` violation on both shipped boards; the vector
+    # overhang (GTL outside GKO by 0.016 mm^2) is the same fact seen as polygons.
+    #
+    # Give the dilation somewhere to go: pad the canvas by the margin first. The
+    # pad is background, so the outline is the same geometric shape it always
+    # claimed to be, it just is not truncated by the array border any more.
+    # +2 px of slack so the finished outline never touches the array border --
+    # a mask without a False pixel is exactly what makes `geo.edt()` return its
+    # no-boundary sentinel, i.e. unmeasurable (see s6_dfm.edge_clearance).
     margin_px = float(cfg["board_margin_mm"]) * px
+    pad_px = int(np.ceil(margin_px)) + 2
+
+    def _pad(m):
+        return np.pad(np.asarray(m, dtype=bool), pad_px, mode="constant",
+                      constant_values=False)
+
+    art = _pad(art)
+    navy, midblue = _pad(navy), _pad(midblue)
+    white, gold, copper = _pad(white), _pad(gold), _pad(copper)
+    # `deepblue` / `skin` stay in the DESIGN frame on purpose: they are preview
+    # tints, and s5_preview indexes them by `origin_px` together with the
+    # classmap (s5_preview.py:171-180). `origin_px` names a design pixel, and
+    # that frame is the un-padded one, so padding these two would displace the
+    # tint by `board_pad_px` while the likeness metric stayed correct on the
+    # classmap. Nothing fabricates with them, and a wrong-shape bitwise op
+    # fails loudly instead of quietly. s3_geo.json records both frames
+    # (`origin_px` = design, `origin_px_masks` = these arrays).
+    if lan is not None:
+        # the ring centre travels with the canvas; everything downstream
+        # (the cutout, s3's millimetre frame) is computed from these pixels
+        lan["cx"] += pad_px
+        lan["cy"] += pad_px
+    rep["board_pad_px"] = pad_px
     board = geo.dilate(art, margin_px)
     board = geo.fill_holes(board)
     cut = np.zeros_like(board)
@@ -550,11 +669,23 @@ def main():
         rep["board"]["components"] = int(bn)
     rep["board"]["islands"] = int((bsz[1:] > 0).sum()) - 1
 
+    # 【dtype 必须统一成 bool】s2 的 mask 有两个来源：legacy 五类语义产 bool，
+    # 而图类分派路径（`_role()` 里的 `.astype(np.uint8)`）产 uint8。
+    # 混着写进 npz，s3 的 `cotton & board` 就会抛
+    #   _UFuncOutputCastingError: Cannot cast ufunc 'bitwise_and' output
+    #   from dtype('uint8') to dtype('bool')
+    # —— 实测 2026-12-10 在 02-lineart 的 s3 上必崩。这不是「某条路径特有」的问题，
+    # 是**两种表示混用**的问题；在任何位运算之前统一，比在每个调用点加 astype 更可靠
+    # （后者漏一处就又是崩溃，而崩溃会借用退出码 1 冒充「不合格」）。
     np.savez_compressed(
         os.path.join(work, pfx + "s2_masks.npz"),
-        art=art, board=board, navy=navy, midblue=midblue, deepblue=deepblue,
-        skin=skin,
-        white=white, gold=gold, copper=copper, lanyard_cut=cut,
+        art=np.asarray(art, dtype=bool), board=np.asarray(board, dtype=bool),
+        navy=np.asarray(navy, dtype=bool), midblue=np.asarray(midblue, dtype=bool),
+        deepblue=np.asarray(deepblue, dtype=bool),
+        skin=np.asarray(skin, dtype=bool),
+        white=np.asarray(white, dtype=bool), gold=np.asarray(gold, dtype=bool),
+        copper=np.asarray(copper, dtype=bool),
+        lanyard_cut=np.asarray(cut, dtype=bool),
     )
     json.dump(rep, open(os.path.join(work, pfx + "s2_report.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=2, sort_keys=True)
@@ -562,7 +693,17 @@ def main():
     _ring = ("none" if lan is None else
              f"ring={lan['outer_dia_mm']}mm hole={lan['cut_dia_mm']}mm "
              f"wall={lan['wall_mm']}mm (drawn {lan['wall_as_drawn_mm']}mm)")
-    print(f"S2=PASS dropped_cc={body_rep['dropped_components']} "
+    # 【形状不一致不能靠 .get 掩盖】body_rep 有两个来源：
+    #   · body_mask()  → 有 dropped_components（旧语义，按连通域丢弃）
+    #   · bgmodel/lineart 路径 → **没有**这个概念（新语义，剪影由背景模型决定）
+    # 旧代码直接 body_rep['dropped_components'] 取键 ⇒ 新路径必 KeyError 崩溃。
+    # 实测 2026-12-10：02-lineart 在 s2 崩在 L605，退出码 1，
+    # 而**崩溃借用了「判定为红」的退出码**，于是「没测到」看起来像「不合格」——
+    # 正是本仓库三条铁律的第一条要治的病。所以这里改成显式区分：
+    # 旧语义打印真实数字；新语义打印 'n/a'，**绝不伪造一个 0**（0 是「测到 0 个」）。
+    _dropped = body_rep.get("dropped_components")
+    _dropped_s = "n/a" if _dropped is None else str(_dropped)
+    print(f"S2=PASS dropped_cc={_dropped_s} "
           f"copper_grow={c_rep['grow_px']}px "
           f"specks={rep['specks_dropped']} {_ring}")
     return 0

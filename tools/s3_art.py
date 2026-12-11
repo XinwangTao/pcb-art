@@ -102,6 +102,64 @@ def smooth_mask(mask, r_px):
     return geo.close(geo.open_(mask, r_px), r_px)
 
 
+def edge_distance_mm(board, px):
+    """Distance, in millimetres, from every board pixel to the milled outline.
+
+    Same gauge as `s6_dfm.edge_clearance`: one empty pixel of padding gives a
+    full-frame board mask the boundary it physically has, instead of letting
+    `geo.edt()` return its no-boundary sentinel (which must never be read as a
+    distance -- that is the bug the gate was just fixed for).
+    """
+    padded = np.pad(np.asarray(board, dtype=bool), 1, mode="constant",
+                    constant_values=False)
+    return geo.edt(padded)[1:-1, 1:-1].astype(np.float32) / np.float32(px)
+
+
+def min_edge_mm(dist_mm, mask, board):
+    """Smallest edge clearance of `mask` in mm, or None when nothing measurable."""
+    sel = np.asarray(mask, dtype=bool) & np.asarray(board, dtype=bool)
+    if not sel.any():
+        return None
+    d = float(dist_mm[sel].min())
+    if d >= 1e8:                 # geo.edt() sentinel: NOT a measurement
+        return None
+    return d
+
+
+def clip_to_edge(mask, allowed, px, rule_mm):
+    """Stop a layer at `allowed` and ACCOUNT for everything removed.
+
+    `allowed` is `erode(board, rule + safety)`. The fab rule is measured from
+    the milled outline, while the emitted layers are traced, Taubin-smoothed and
+    Douglas-Peucker-simplified, each of which can push a boundary back outwards
+    by up to `simplify_tol`. Raster insets alone therefore cannot guarantee the
+    rule -- an explicit clip on the FINAL mask can, and does it where the loss
+    is visible: every clipped pixel is booked as mm^2, as the number of separate
+    pieces removed, and as how many connected components lost material (fully /
+    partially). Nothing about this step is allowed to be silent.
+    """
+    m = np.asarray(mask, dtype=bool)
+    out = m & allowed
+    cut = m & ~out
+    rec = {"rule_mm": round(float(rule_mm), 4),
+           "clipped_px": int(cut.sum()),
+           "clipped_mm2": round(float(cut.sum()) / (px * px), 4),
+           "area_before_mm2": round(float(m.sum()) / (px * px), 4),
+           "area_after_mm2": round(float(out.sum()) / (px * px), 4),
+           "pieces": 0, "components_removed": 0, "components_trimmed": 0}
+    if not cut.any():
+        return out, rec
+    rec["pieces"] = int(geo.label(cut, 8)[1])
+    lab, n = geo.label(m, 8)
+    tot = np.bincount(lab.ravel(), minlength=n + 1)
+    kept = np.bincount(lab[out].ravel(), minlength=n + 1)
+    rec["components_removed"] = int(sum(1 for i in range(1, n + 1)
+                                        if tot[i] > 0 and kept[i] == 0))
+    rec["components_trimmed"] = int(sum(1 for i in range(1, n + 1)
+                                        if 0 < kept[i] < tot[i]))
+    return out, rec
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -145,6 +203,40 @@ def main():
 
     z = np.load(os.path.join(work, pfx + "s2_masks.npz"))
     board, gold, cotton = z["board"], z["gold"], z["copper"]
+
+    # ---- edge clearance is a fab rule, enforced on the FINISHED masks ----
+    # `s2` builds the outline as `dilate(art, board_margin_mm)`, so copper was
+    # supposed to sit 0.5 mm inside it by construction. It did not: the art
+    # bleeds off the raster on both shipped boards, the dilation was clamped by
+    # the array border, and every layer is intersected with `board` -- so on the
+    # crop edge the outline IS the artwork and copper measured 0.025 mm from the
+    # milled edge against a 0.25 mm rule. S2 now gives the dilation room (it
+    # pads the canvas). This is the second, independent guarantee: whatever the
+    # upstream geometry does, the layers that ship are stopped inside the
+    # outline explicitly, and the loss is booked.
+    edge_mm = float(rules["edge_clear_mm"])
+    # Budget = the rule + DP/Taubin drift on both the layer and the GKO trace
+    # (tol_px) + half a pixel of raster quantisation each side. Measuring short
+    # of the spec "by exactly this arithmetic" has already happened twice here.
+    edge_px = edge_mm * px + tol_px + 1.0
+    _edge_ok = geo.erode(board, edge_px)
+    _edge_dist = edge_distance_mm(board, px)
+    _edge_rec = {}
+
+    def _clamp(name, mask):
+        _before = min_edge_mm(_edge_dist, mask, board)
+        out, rec = clip_to_edge(mask, _edge_ok, px,
+                                edge_mm + (tol_px + 1.0) / px)
+        _after = min_edge_mm(_edge_dist, out, board)
+        rec["min_edge_before_mm"] = None if _before is None else round(_before, 4)
+        rec["min_edge_after_mm"] = None if _after is None else round(_after, 4)
+        _edge_rec[name] = rec
+        print(f"  edge clamp {name}: min {rec['min_edge_before_mm']} -> "
+              f"{rec['min_edge_after_mm']} mm (rule {edge_mm}); clipped "
+              f"{rec['clipped_mm2']} mm^2 = {rec['clipped_px']} px in "
+              f"{rec['pieces']} piece(s), {rec['components_removed']} comp(s) "
+              f"removed, {rec['components_trimmed']} trimmed")
+        return out
 
     # ---- enforce the fab minimum width on ALL copper ------------------
     # s2 only widens `gold`; the navy/deepblue fill never gets the same
@@ -200,7 +292,17 @@ def main():
               f"+{_cu_added:,} px; silk budget {s2m_base:.2f} -> {s2m:.2f} px")
 
     white = z["white"]
+    # The widen step only ever adds copper, and `widen_to_min_width` grows
+    # towards the neighbourhood -- so it can creep towards the milled outline.
+    # Clip here, before GTS/GTO are derived from it, and then again on each
+    # finished layer below (they are all built from this one).
+    cotton = _clamp("GTL", cotton)
     rep = json.load(open(os.path.join(work, pfx + "s2_report.json"), "r", encoding="utf-8"))
+    # s2 padded the canvas by `board_margin_mm` + 2 px so the outline is not
+    # clamped by the array border; the masks above are on that padded canvas,
+    # while `origin_px` must name a pixel of the DESIGN frame (s5 maps mm back
+    # to the classmap through it). Pre-pad runs have no key: default to 0.
+    _pad_px = int(rep.get("board_pad_px", 0) or 0)
 
     # ---- derived layers ------------------------------------------------
     gts = geo.dilate(gold, mexp)                     # soldermask opening = gold + 0.05
@@ -260,6 +362,9 @@ def main():
         print(f"  GTS raster narrowest width {_final:.3f} mm over {_n_fin} "
               f"comp(s) ({'ok' if _final >= _min_mm else 'STILL THIN'}, "
               f"min {_min_mm})")
+    # The opening's own widen loop can only grow, so re-apply the edge rule to
+    # the finished mask rather than trusting the copper clip it was built from.
+    gts = _clamp("GTS", gts)
     # Silk: the white areas, cleaned up before any clearance is applied.
     white_s = fill_small_holes(white, float(rules["min_area_mm2"]) * px * px)
     white_s = smooth_mask(white_s, 0.04 * px)
@@ -272,6 +377,17 @@ def main():
 
     gbl = geo.erode(board, 0.30 * px)                # solid back copper, 0.3 mm inset
     gbl &= ~geo.dilate(gts, 0.2 * px)                # keep the hanging hole clear
+
+    # Silk's own edge rule (`silk_to_edge_mm`) is 0.2 mm, which is LOOSER than
+    # the fab's 0.25 mm `edge_clear_mm` that the gate audits it against -- so
+    # relying on the design rule above would leave GTO red. The clamp applies
+    # the fab rule; the trim it costs is reported like every other one.
+    silk = _clamp("GTO", silk)
+    gbl = _clamp("GBL", gbl)
+    edge_stats = {"rule_mm": edge_mm,
+                  "enforced_mm": round(edge_px / px, 4),
+                  "layers": _edge_rec}
+    del _edge_dist
 
     # ---- board frame in mm ---------------------------------------------
     ys, xs = np.where(board)
@@ -513,10 +629,23 @@ def main():
 
     doc = {
         "size_mm": [round(W_MM, 5), round(H_MM, 5)],
-        "origin_px": [bx0, by0],
+        # s2 pads the canvas so `board = dilate(art, board_margin_mm)` is not
+        # clamped by the array border (that clamp is what put copper 1 px from
+        # the milled edge). Two frames therefore exist:
+        #   origin_px        - DESIGN frame (un-padded). This is what a design
+        #                      pixel index means, so s5_preview maps millimetres
+        #                      back through it to the classmap. Subtract the pad.
+        #   origin_px_masks  - the padded canvas the s2_msks.npz layers live on.
+        "origin_px": [bx0 - _pad_px, by0 - _pad_px],
+        "origin_px_masks": [bx0, by0],
+        "board_pad_px": int(_pad_px),
         "px_per_mm": px,
         "layers": layers,
         "holes": holes,
+        # The fab edge rule, what was actually enforced after the safety margin,
+        # and — per layer — the trim it cost. Kept in the geometry document so a
+        # reader can tell "nothing had to be clipped" from "a strip was cut off".
+        "edge_clearance": edge_stats,
         "lanyard": None if lan is None else {
             "center_mm": [round((lan["cx"] + 0.5 - bx0) / px, 4),
                           round(H_MM - (lan["cy"] + 0.5 - by0) / px, 4)],
@@ -530,7 +659,9 @@ def main():
 
     print(f"S3=PASS size={W_MM:.3f}x{H_MM:.3f}mm "
           f"smooth={smooth_iters} tol_px={tol_px:.3f} " +
-          " ".join(f"{k}={v['rings']}r/{v['vertices']}v" for k, v in stats.items()))
+          " ".join(f"{k}={v['rings']}r/{v['vertices']}v" for k, v in stats.items())
+          + " edge(mm)=" +
+          ",".join(f"{k}:{v['min_edge_after_mm']}" for k, v in _edge_rec.items()))
     return 0
 
 
