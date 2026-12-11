@@ -1,0 +1,121 @@
+{
+  "_readme": "PCB 艺术板生成器配置（语料 padart：_pcb/cat/src.jpg，渐变猫）。相对 config.json：只新增 imageMode / padart / lanyard.enabled 三个键，并改 source+crop+mm_per_px+work_px_per_mm 指向本图（与 config-corpus-01..04 的既有做法一致：语料配置必须改 source，否则跑的是别的图）。config.json 本身逐字节未动（sha256_12 = d10b350a74e0）。",
+  "source": "_pcb/cat/src.jpg",
+  "crop": {
+    "x0": 0,
+    "y0": 0,
+    "x1": 275,
+    "y1": 468
+  },
+  "palette": {
+    "black": [
+      0,
+      0,
+      0
+    ],
+    "deepblue": [
+      8,
+      34,
+      92
+    ],
+    "midblue": [
+      0,
+      84,
+      164
+    ],
+    "white": [
+      250,
+      253,
+      250
+    ],
+    "gold": [
+      176,
+      148,
+      70
+    ]
+  },
+  "mm_per_px": 0.1709,
+  "board_margin_mm": 0.5,
+  "work_px_per_mm": 40,
+  "render_px_per_mm": 30,
+  "dfm_px_per_mm": 40,
+  "rules": {
+    "min_feature_mm": 0.127,
+    "target_copper_mm": 0.19,
+    "edge_clear_mm": 0.25,
+    "mask_expand_mm": 0.03,
+    "silk_min_mm": 0.15,
+    "silk_to_mask_mm": 0.08,
+    "silk_to_edge_mm": 0.2,
+    "simplify_tol_mm": 0.0125,
+    "min_area_mm2": 0.05,
+    "gold_thin_max_halfwidth_px": 4.0,
+    "trace_smooth_iters": 6,
+    "copper_widen_target_mm": 0.127
+  },
+  "lanyard": {
+    "drill_mm": 2.5,
+    "min_wall_mm": 1.0,
+    "enabled": false,
+    "_readme": "enabled=false 是**声明**不是猜测：这张猫身上没有闭合的挂绳环（原图没有环形镂空），所以本板没有吊孔。按 AGENTS.md 铁律②，缺孔必须由 config 显式声明（DECLARED-ABSENT，留在分母里、不计通过），否则 s6 的 lanyard 门会判 absent-undeclared=FAIL。"
+  },
+  "render_colors": {
+    "soldermask_blue": [
+      7,
+      86,
+      158
+    ],
+    "soldermask_blue_over_copper": [
+      3,
+      39,
+      96
+    ],
+    "soldermask_blue_deep": [
+      2,
+      24,
+      62
+    ],
+    "copper_gold": [
+      167,
+      154,
+      91
+    ],
+    "silk_white": [
+      252,
+      253,
+      249
+    ],
+    "background": [
+      0,
+      0,
+      0
+    ],
+    "soldermask_skin": [
+      245,
+      206,
+      192
+    ]
+  },
+  "render_supersample": 2,
+  "midblueThinDemote": "pixel",
+  "imageMode": "padart",
+  "padart": {
+    "_readme": "沉金焊盘点阵 + 45° 斜线段（tools/art_padart.py）。全部键在模块的 DEFAULTS 里都有默认值，这里只把与工艺/EDA 预算相关的几条显式写出来，便于复核。",
+    "pitch_mm": 0.55,
+    "dot_min_mm": 0.2,
+    "dot_max_mm": 0.42,
+    "tone_gain": 1.8,
+    "dash_len_mm": 0.8,
+    "dash_w_mm": 0.25,
+    "dash_gap_mm": 0.25,
+    "angle_deg": 45.0,
+    "min_gap_mm": 0.127,
+    "min_size_mm": 0.2,
+    "max_pads": 7200,
+    "merge_pads": 80,
+    "eda_layers": 2,
+    "eda_safe_fills": 180,
+    "midblue_mode": "off",
+    "evidence_path": "pcb-art/work/s2_padart_evidence.json"
+  }
+}

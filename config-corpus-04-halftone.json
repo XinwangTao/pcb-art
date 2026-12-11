@@ -94,5 +94,6 @@
       192
     ]
   },
-  "render_supersample": 2
+  "render_supersample": 2,
+  "imageMode": "auto"
 }

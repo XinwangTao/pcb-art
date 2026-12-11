@@ -94,5 +94,12 @@
       192
     ]
   },
-  "render_supersample": 2
+  "render_supersample": 2,
+  "imageMode": "auto",
+  "flat": {
+    "_readme": "满幅平涂撞色图（03）的图层语义。全部键都有默认值（tools/art_flat.py 的 _DEFAULTS）；这里只把判据依赖的三条显式写出来，便于复核时一眼看到。frame_art=true 的理由与两种 inflate_pp 读数见 art_flat.py 的模块 docstring 与 s2 evidence。",
+    "frame_art": true,
+    "tone_tol": 42.0,
+    "value_dark": 110.0
+  }
 }
