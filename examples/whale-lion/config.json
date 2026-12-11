@@ -1,12 +1,15 @@
 {
-  "_readme": "whale-lion：本仓库唯一的深色全出血底案例（examples/ 与 docs/examples/ 合并后只保留这一份）。paletteMode=adaptive_lab + adaptive.gold_chroma=8.0（默认 20）让奶油 #F2E7D2（L*91.86 / a*-0.06 / b*+9.42，chroma 9.42）落进 gold（沉金开窗）而不是 white（丝印）——这一个键把 gold IoU 从 0.1758 抬到 0.93922，全链 exit 0、S6=PASS 15/17。为什么是 8.0（安全区间 6.79~9.42）见同目录 README.md。source 是 RUN ROOT 相对（run.ps1:139 `Resolve-Abs $srcRel $root`，$root = Split-Path -Parent $PSScriptRoot），所以带 `pcb-art/` 前缀，且仓库目录必须叫 pcb-art 且位于 run root 下一层。修前读数：_reports/artpcb/PCBART-RUN.md；根因与修后读数：_reports/artpcb/PCBART-FIX.md；机器可读的期望读数：EXPECTED.json。",
+  "_readme": "whale-lion：本仓库唯一的深色全出血底案例（examples/ 与 docs/examples/ 合并后只保留这一份）。paletteMode=adaptive_lab + adaptive.gold_chroma=8.0（默认 20）让奶油 #F2E7D2（L*91.86 / a*-0.06 / b*+9.42，chroma 9.42）落进 gold（沉金开窗）而不是 white（丝印）——这一个键把 gold IoU 从 0.1758 抬到 0.93922。为什么是 8.0（安全区间 6.79~9.42）见同目录 README.md。source 是 RUN ROOT 相对（run.ps1:139 `Resolve-Abs $srcRel $root`，$root = Split-Path -Parent $PSScriptRoot），所以带 `pcb-art/` 前缀，且仓库目录必须叫 pcb-art 且位于 run root 下一层。修前读数：_reports/artpcb/PCBART-RUN.md；根因与修后读数：_reports/artpcb/EDGE-GEOMETRY-FIX.md；板形（真剪影）的根因与改前改后读数：_reports/artpcb/SHAPE-FIX.md；机器可读的期望读数：EXPECTED.json。",
   "source": "pcb-art/examples/whale-lion/source.jpg",
+  "_crop_note": "crop 必须留出背景：bgmodel.border_connected_background() 靠「与边框同色且连通」判背景，crop 一旦贴住主体（旧值 28,169,782,1136 正好是主体 bbox）画面里就一点背景都不剩，art 退化成整幅裁切矩形、GKO 成矩形。这里用全幅 880x1280（四边留白 = 主体 bbox 之外的原始像素），s1 仍要求 crop 键存在，所以不能删。",
   "crop": {
-    "x0": 28,
-    "y0": 169,
-    "x1": 782,
-    "y1": 1136
+    "x0": 0,
+    "y0": 0,
+    "x1": 880,
+    "y1": 1280
   },
+  "_imageMode_note": "auto 让 s1 跑 modes.detect_image_mode() 并把结论写进 s1_meta.image_mode，s2 才会走 bgmodel 剪影路径；本图在设计帧上判 fullcolor（不是 flat/halftone），所以 art_* 接缝不接管图层，仍是五类语义，只有 art 从「整幅矩形」换成「角色剪影」。imageMode 缺省是 off（legacy 白底 floodFill），对深蓝全出血底判不出背景，art = 整幅。",
+  "imageMode": "auto",
   "paletteMode": "adaptive_lab",
   "adaptive": {
     "k_min": 4,

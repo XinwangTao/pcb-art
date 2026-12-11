@@ -2,8 +2,8 @@
   "case": "whale-lion",
   "title": "舞狮鲸娘（深蓝全出血底）",
   "as_of": "2026-12-11",
-  "as_of_note": "读数取自 2026-12-11 12:37–12:50 的隔离全链（_reports/artpcb/work/task22-whale-run.log），是**几何修好之后**那一版；edge.* 已真实量到",
-  "cold_run_seconds": 807.6,
+  "as_of_note": "读数取自 2026-12-11 13:30–13:45 的隔离全链（_reports/artpcb/work/task26-shape-run.log，TIMING total=893.27s），是**板形修成真剪影之后**那一版；production 几何 `tools/` 未改，只改本目录 config.json 的 crop + imageMode",
+  "cold_run_seconds": 893.27,
   "source": {
     "file": "source.jpg",
     "size": [
@@ -16,31 +16,34 @@
     "file": "config.json",
     "mm_per_px": 0.09444,
     "crop_px": [
-      28,
-      169,
-      782,
-      1136
+      0,
+      0,
+      880,
+      1280
     ],
     "crop_wh_px": [
-      754,
-      967
+      880,
+      1280
     ],
+    "image_mode": "auto",
+    "image_mode_detected": "fullcolor",
     "palette_mode": "adaptive_lab",
     "adaptive_gold_chroma": 8.0,
     "board_margin_mm": 0.5,
     "source_convention": "resolved against the RUN ROOT (= repo's parent dir) by run.ps1:139 (`Resolve-Abs $srcRel $root`), so the value is 'pcb-art/examples/whale-lion/source.jpg'; the repo dir must be named 'pcb-art' one level under that root (run.ps1:59-84 builds a junction otherwise)"
   },
   "crop_mm": [
-    71.2,
-    91.325
+    83.1,
+    120.875
   ],
-  "crop_mm_note": "s1 打印的 mm=71.2x91.325 是 **crop** 尺寸（s1_meta.json mm_size）；成品板是 crop + 2x0.5 mm 边距 = 72.2x92.325，两者不是同一个量，引用时别混",
+  "crop_mm_note": "crop 现在是**全幅** 880x1280（旧值 28,169,782,1136 = 754x967 = 主体 bbox 本身，画面里一点背景都不剩）。s1 打印的 mm=83.1x120.875 是**设计帧**尺寸；成品板是角色剪影 + 2x0.5 mm 边距 = 71.05x91.25，两者不是同一个量，引用时别混",
   "board_mm": [
-    72.2,
-    92.325
+    71.05,
+    91.25
   ],
-  "board_area_mm2": 6665.6,
-  "board_area_source": "s6_dfm.json facts.board.area_mm2（dfm_px_per_mm=40、1 个连通域）；同一块板在 preview 栅格里 GKO 23,998,274 px / (60 px/mm)^2 = 6666.19 mm²，差 0.6 mm²（0.009%，两把栅格尺的量化差）",
+  "board_area_mm2": 5103.72,
+  "board_area_source": "s6_dfm.json facts.board.area_mm2（dfm_px_per_mm=40、1 个连通域）；s2_report.json board.area_mm2=5103.72，s3_geo.json stats.GKO.area_mm2=5103.729",
+  "board_shape_note": "板框 = 角色剪影 dilate(0.5 mm) + fill_holes，**不是**裁切矩形：`s3_geo.json` stats.GKO 为 1 个环 / 2327 个顶点（修前 32 个），面积 / 自身 bbox = 0.78721（修前恒为 1.0），四角 365x365 块的 board 占比 3.7% / 11.8% / 0% / 0.24%（即四角都是背景）",
   "bbox_px": {
     "x0": 35,
     "y0": 176,
@@ -48,7 +51,7 @@
     "y1": 1128,
     "w": 741,
     "h": 953,
-    "method": "pcb-art/tools/bgmodel.py subject_from_bg"
+    "method": "pcb-art/tools/bgmodel.py subject_from_bg（原图分辨率）"
   },
   "bbox_independent_px": {
     "x0": 36,
@@ -62,42 +65,51 @@
     "delta_px_max": 4
   },
   "bg_share": 0.4957,
+  "bg_share_note": "原图 880x1280 上 bgmodel 的 bg_share=0.49568；设计帧 3324x4835 上是 0.49836（双线性上采样后同口径）",
   "subj_share": 0.4884,
   "s1_frac": {
     "black": 0.0,
-    "navy": 0.59583,
-    "midblue": 0.08636,
-    "white": 0.07924,
-    "gold": 0.23857,
+    "navy": 0.73463,
+    "midblue": 0.06038,
+    "white": 0.04952,
+    "gold": 0.15546,
     "deepblue": 0.0,
     "skin": 0.0
   },
+  "s1_frac_note": "⚠ 这些是**设计帧**（3324x4835，含深蓝背景）的占比，不是板面占比：铜 = art & (cls==NAVY) 等。全幅之后 navy 从 0.59583 涨到 0.73463 只是背景进了画面，**不是铜变多**（板面积反而从 6665.6 降到 5103.72 mm²）",
   "s1_thin_demote_px": {
-    "highlight_to_midblue": 728582,
-    "midblue_to_navy": 1027190
+    "highlight_to_midblue": 784617,
+    "midblue_to_navy": 1182258
   },
   "silhouette": {
+    "mode": "bgmodel",
     "art_bbox_px": [
-      0,
-      0,
-      753,
-      966
+      132,
+      665,
+      2933,
+      4274
     ],
-    "body_area_px": 729118,
+    "art_wh_px": [
+      2802,
+      3610
+    ],
+    "art_px": 7876171,
+    "art_share_design_frame": 0.49007,
+    "art_share_padded_frame": 0.47931,
     "components_total": 1,
     "dropped_components": 0,
     "labelled_at": "source_resolution",
     "board_pad_px": 22,
-    "note": "art 仍触到设计帧四边（全出血底），但 s2_binary.py:590-598 先把画布 pad 22 px 再 dilate(art, 0.5mm)，所以 board 不再被数组边界削平：board = 72.2x92.325 mm，比 crop 各向大 1.0 mm。s2_report.json 记 board_pad_px=22"
+    "note": "art 现在是**角色剪影**（48.8% 的原图主体），不再触到设计帧四边：设计帧 [0,0,3323,4834] 里 art 的 bbox 是 [132,665,2933,4274]。art_bbox_px 是**s2_masks.npz 的 art 掩膜**量的（bgmodel 路径的 s2_report.json body 里没有这个键 —— 它只属于 legacy body_mask 分支，别去那里找）；padded 帧 = 设计帧 + 22 px pad"
   },
   "s5_iou": {
-    "board": 0.99996,
-    "gold": 0.93916,
-    "navy": 0.88137,
-    "white": 0.79434,
-    "midblue": 0.48174
+    "board": 0.78663,
+    "gold": 0.93947,
+    "navy": 0.53734,
+    "white": 0.79804,
+    "midblue": 0.45938
   },
-  "s5_iou_note": "board IoU 仍是定义性必然（见 known_bad）；navy/midblue 相对修前（0.91585 / 0.61518）下降是板面长大 2.53% 的**度量副作用**，不是渲染退化 —— GTL/GTS/GTO 逐像素未变，s5_preview.py:249-253 把新增的裸板边环 np.clip 到源图边界行（EDGE-GEOMETRY-FIX.md §④）",
+  "s5_iou_note": "**board IoU 的语义变了，别再背 0.99996**：s5 的 `src_board = src != BLACK`，而深蓝底被判 NAVY（black 0.0%）⇒ src_board ≡ 整帧。修前板框就是整帧 ⇒ 比值恒为 1（0.99996 是栅格误差）。现在板框是剪影、渲染栅格 = 板自身 bbox ⇒ board IoU = 板面积 / 板 bbox 面积 = 0.78663（21.3% 的 bbox 是板外）。**这仍不是「与源图的形状吻合度」**（src_board 还是全 True），但它是真的形态读数了，不再是定义必然。navy 0.88137 → 0.53734 同理：src_navy 含整片背景，板缩成剪影后背景不再算铜",
   "s6": {
     "verdict": "PASS",
     "passed": 15,
@@ -105,37 +117,31 @@
     "total": 17
   },
   "edge_mm": {
-    "copper": 0.5006,
-    "maskopen": 1.3,
-    "silk": 0.55,
+    "copper": 0.4507,
+    "maskopen": 0.5303,
+    "silk": 1.4773,
     "rule": 0.25
   },
-  "edge_note": "0.5006 / 1.300 / 0.550 是 s6 从 Gerber 回读的真读数（facts.edge_boundary=raster，不再是 reconstructed-1px-pad，也没有 1e9 哨兵）；s3 自测同值（s3_geo.json 顶层 edge_clearance.layers.*.min_edge_after_mm = GTL 0.5006 / GTS 1.3 / GTO 0.55 / GBL 0.301），_clamp 在本板上零裁剪",
+  "edge_note": "s6 从 Gerber 回读的真读数（facts.edge_boundary=raster）；板框是剪影之后铜离边**天然** >= 0.5 mm（板 = art + 0.5 mm 边距），`_clamp` 零裁剪。修前是 0.5006 / 1.300 / 0.550（矩形板靠 s2 留边凑出来）",
   "facts": {
     "width_copper_mm": 0.2,
-    "width_copper_components": 26,
+    "width_copper_components": 30,
     "width_maskopen_mm": 0.1803,
-    "width_maskopen_components": 103,
+    "width_maskopen_components": 100,
     "width_silk_mm": 0.1803,
-    "width_silk_components": 245,
+    "width_silk_components": 257,
     "silk_to_mask_mm": 0.1677,
-    "gold_area_mm2": 1604.56,
-    "gold_components": 103,
-    "gold_smallest_mm2": 0.06438,
+    "gold_area_mm2": 1602.92,
+    "gold_components": 100,
+    "gold_smallest_mm2": 0.07375,
     "gold_bare_exposed_px": 0,
-    "gold_unprintable": {
-      "dropped": 4753,
-      "total": 4919,
-      "min_mm": 0.127
-    },
-    "silk_specks_dropped": 1626,
     "gap_copper_mm": 0.064,
     "gap_copper_components": [
-      26,
-      26
+      30,
+      30
     ],
     "gap_copper_bridged": 0,
-    "backcopper_px": 7158557
+    "backcopper_px": 4662163
   },
   "s6_history": [
     {
@@ -159,27 +165,34 @@
     {
       "step": "4 修几何（s2 先 pad 再 dilate 0.5mm + s3 出口 _clamp）",
       "verdict": "PASS 15/17",
-      "detail": "板框真的让出边距（+1.0 mm 各向）；edge 0.5006 / 1.300 / 0.550 mm，阈值一个没动",
+      "detail": "板框真的让出边距（+1.0 mm 各向）；edge 0.5006 / 1.300 / 0.550 mm，阈值一个没动。**但板形仍是裁切矩形**（art = 整幅 crop）",
       "evidence": "_reports/artpcb/EDGE-GEOMETRY-FIX.md:16 (+ task22-whale-run.log)"
+    },
+    {
+      "step": "5 修板形（config: crop 改全幅 + imageMode=auto ⇒ bgmodel 剪影）",
+      "verdict": "PASS 15/17",
+      "detail": "GKO 32 -> 2327 顶点、板面积/bbox 1.0 -> 0.787、四角变背景；板 72.2x92.325 -> 71.05x91.25 mm（面积 6665.6 -> 5103.72 mm²）；S6 仍是 15/17（2 DECLARED-ABSENT）",
+      "evidence": "_reports/artpcb/SHAPE-FIX.md (+ task26-shape-run.log)"
     }
   ],
   "known_bad": [
-    "the deep-blue background is still NOT classified BLACK (black is 0.0%): its chroma 23.5 is far above neutral_chroma=14, so it lands NAVY 59.58% = copper. The board shape comes from bgmodel (741x953), never from s1 — which is why board IoU 0.99996 is a definitional certainty (src_board = src != BLACK is the whole image), not evidence of an accurate silhouette.",
-    "midblue IoU 0.48174 is the weakest channel and dropped from 0.61518; part of that drop is a metric side effect (board grew 2.53% outward, s5_preview np.clip maps the new bare board ring onto the border row of the source), the rest is real: midblue is the thinnest, most scattered class. Comparing 0.48 across board sizes is not meaningful — re-measure on the same frame before treating it as a regression.",
-    "edge.maskopen 1.300 mm is ~2.3x edge.copper 0.5006 mm on this board: GTS is inset from the copper edge, and this artwork keeps its copper far from the rim. That is a property of this image, not of the gauge — do not quote 1.3 mm as the norm."
+    "the deep-blue background is still NOT classified BLACK (black is 0.0%): its chroma 23.5 is far above neutral_chroma=14, so it lands NAVY 0.73463 = copper. The board shape now comes from bgmodel (subject 48.84% of the source, bbox 741x953), never from s1 — and because s5's `src_board = src != BLACK` is still the whole frame, board IoU 0.78663 measures the silhouette's fill ratio of its own bbox, not agreement with the source image.",
+    "midblue IoU 0.45938 is the weakest channel (was 0.48174). Do not compare 0.46 across board sizes: the board shrank from the full crop rectangle (6665.6 mm²) to the character silhouette (5103.72 mm²), so the per-class denominators changed with it. Re-measure on the same frame before treating it as a regression.",
+    "edge.maskopen 0.5303 mm is ~1.2x edge.copper 0.4507 mm on this board: GTS is inset from the copper edge, and this artwork keeps its copper far from the rim. That is a property of this image, not of the gauge.",
+    "the board outline changed from 72.2 x 92.325 mm to 71.05 x 91.25 mm — a DIFFERENT board (area -23.4%). Quotes, assembly fixtures and any panelisation must be re-derived; the old rectangle is not the same part."
   ],
   "open_issues": [
     {
-      "id": "edge.sentinel",
-      "state": "resolved",
-      "why": "2026-12-11: s2_binary.py pads the canvas by ceil(margin)+2 px before dilate, so board 72.2x92.325 > crop 71.2x91.325 and gko has real False pixels => geo.edt() no longer returns 1e9; facts.edge_boundary='raster'. The gauge itself also fails on a sentinel now (tests/test_s6_edge_sentinel.py, 7 cases).",
-      "residual": "no longer a sentinel; the three gates are measured numbers checked against rule 0.25"
-    },
-    {
       "id": "board.silhouette",
       "state": "resolved",
-      "why": "same pad: board = dilate(art, 0.5mm) is no longer clipped by the array border, so board != art and the rim exists as geometry (s3_geo.json board_pad_px=22, s2_report.json board_pad_px=22).",
-      "residual": "board IoU 0.99996 remains definitional because s1 never labels the deep-blue bg BLACK (black 0.0%) — geometry fixed, the metric is still not a silhouette score. See known_bad[0]."
+      "why": "2026-12-11 13:30–13:45: config.json 的 crop 改成全幅（旧值正好是主体 bbox，画面里没有背景可抠）+ imageMode=auto（s1 判 fullcolor，s2 走 bgmodel 剪影路径）。s3_geo.json stats.GKO 32 -> 2327 顶点、面积/bbox 1.0 -> 0.78721、四角 board 占比 3.7/11.8/0/0.24%；preview/render_front.png 四角像素 [0,0,0] = 背景。板形现在真的是角色剪影。",
+      "residual": "board IoU 0.78663 仍不是「与源图的形状吻合度」—— 见 known_bad[0]。"
+    },
+    {
+      "id": "edge.sentinel",
+      "state": "resolved",
+      "why": "2026-12-11: s2_binary.py pads the canvas by ceil(margin)+2 px before dilate, so board is not clamped by the array border; geo.edt() no longer returns 1e9; facts.edge_boundary='raster'. 修板形后板框是剪影、四边天然留 0.5 mm，读数 0.4507/0.5303/1.4773。",
+      "residual": "no longer a sentinel; the three gates are measured numbers checked against rule 0.25"
     }
   ],
   "brief_corrections": [
@@ -187,32 +200,32 @@
       "field": "s1 black",
       "brief": 0.6385,
       "measured": 0.0,
-      "why": "the deep-blue background is NAVY 0.59583 (= copper), not BLACK: its chroma 23.5 > neutral_chroma 14 keeps the colour protection on (tools/palette.py:445). 0.6385 reproduces only after disabling that protection (PCBART-FIX.md sec 1.3) - same cluster, same area, different label, completely different physical meaning (DEEPBLUE = thick copper, BLACK = off-board)."
+      "why": "the deep-blue background is NAVY 0.73463 (= copper), not BLACK: its chroma 23.5 > neutral_chroma 14 keeps the colour protection on (tools/palette.py:445). 0.6385 reproduces only after disabling that protection (PCBART-FIX.md sec 1.3) - same cluster, different label, completely different physical meaning (DEEPBLUE = thick copper, BLACK = off-board)."
     },
     {
       "field": "s1 white",
       "brief": 0.1741,
-      "measured": 0.07924,
-      "why": "0.1741 is what adaptive_lab with the default gold_chroma=20 produces (cream swallowed by WHITE); with gold_chroma=8.0 the cream leaves WHITE, leaving white 0.07924 / gold 0.23857 (s1_meta.json frac)."
+      "measured": 0.04952,
+      "why": "0.1741 is what adaptive_lab with the default gold_chroma=20 produces (cream swallowed by WHITE); with gold_chroma=8.0 the cream leaves WHITE, leaving white 0.04952 / gold 0.15546 (s1_meta.json frac). The values are FRAME shares (the whole 880x1280 frame is now in the design grid)."
     },
     {
       "field": "s1 gold",
       "brief": 0.0,
-      "measured": 0.23857,
-      "why": "gold class is 2,482,065 px after the gold_chroma fix, not zero (s1_meta.json counts.gold)."
+      "measured": 0.15546,
+      "why": "gold class is 2,498,537 px after the gold_chroma fix, not zero (s1_meta.json counts.gold)."
     },
     {
       "field": "board size",
       "brief": "71.2 x 91.325",
-      "measured": "72.2 x 92.325",
-      "why": "71.2x91.325 is the CROP size (s1_meta.json mm_size); once the 0.5 mm board margin is actually let out (step 4 of s6_history) the finished board is crop + 2x0.5 mm in each axis."
+      "measured": "71.05 x 91.25",
+      "why": "71.2x91.325 was the CROP size (s1_meta.json mm_size). Once the board is the character silhouette (art bbox 2802x3610 design px = 70.05x90.25 mm) plus 0.5 mm margin each side, the finished board is 71.05x91.25 mm. Note the design FRAME is now 83.1x120.875 mm — the frame is not the board."
     }
   ],
   "repro": {
     "full": "pwsh -NoProfile -File pcb-art/run.ps1 -Config examples/whale-lion/config.json -OutDir <ABS-out> -WorkDir <ABS-work>",
     "stage1_only": "pwsh -NoProfile -File pcb-art/run.ps1 -Only s1_classify -Config examples/whale-lion/config.json -OutDir <abs-out> -WorkDir <abs-work>",
-    "expect": "12:37 隔离全链 807.6 s，exit 0：S6=PASS 15/17（15 passed + 2 DECLARED-ABSENT），板 72.2x92.325 mm，edge 0.5006/1.300/0.550 mm；-Only s1_classify 约 13 s，打印 S1=PASS shape=3653x2848 mm=71.2x91.325（crop 尺寸）gold 23.86%",
-    "outdir_caveat": "run.ps1:117 用 Resolve-Abs $OutDir $art 相对 pcb-art\\ 解析，所以 -OutDir/-WorkDir 必须给**绝对路径**，否则写进仓库并触发 repo_check R1（s1_classmap.npy 10.4 MiB > 5 MiB）",
+    "expect": "13:30 隔离全链 893.27 s，exit 0：S6=PASS 15/17（15 passed + 2 DECLARED-ABSENT），板 71.05x91.25 mm，edge 0.4507/0.5303/1.4773 mm；-Only s1_classify 约 24 s，打印 S1=PASS shape=4835x3324 mm=83.1x120.875（设计帧尺寸）gold 15.55%",
+    "outdir_caveat": "run.ps1:117 用 Resolve-Abs $OutDir $art 相对 pcb-art\\ 解析，所以 -OutDir/-WorkDir 必须给**绝对路径**，否则写进仓库并触发 repo_check R1（s1_classmap.npy 15.2 MiB > 5 MiB）",
     "pre_fix_reference": "_reports/artpcb/PCBART-RUN.md（legacy 色板，S6=FAIL 1/17，gold IoU 0.1758）—— 留作对照，别删"
   },
   "gerber": {
@@ -221,15 +234,15 @@
     "drill": "art-npth.drl",
     "files": {
       "art-npth.drl": 76,
-      "art.gbl": 280194,
+      "art.gbl": 326147,
       "art.gbo": 184,
       "art.gbp": 183,
       "art.gbs": 188,
-      "art.gko": 875,
-      "art.gtl": 386615,
-      "art.gto": 283167,
+      "art.gko": 52453,
+      "art.gtl": 440193,
+      "art.gto": 267825,
       "art.gtp": 183,
-      "art.gts": 432423
+      "art.gts": 429446
     }
   },
   "board_manifest": {
@@ -239,13 +252,13 @@
   },
   "preview": {
     "render_front_png": [
-      2166,
-      2770
+      2132,
+      2738
     ],
     "metrics_mm_size": [
-      72.2,
-      92.325
+      71.05,
+      91.25
     ],
-    "compare_png": "not committed (6.46 MiB = 6,774,094 B, above the R1 5 MiB gate, and it is regenerable): run `pwsh -NoProfile -File pcb-art/run.ps1 -Config examples/whale-lion/config.json -OutDir <ABS dir>` and read <dir>/preview/compare.png"
+    "compare_png": "not committed (5,725,494 B > 5 MiB R1 gate, and it is regenerable): run `pwsh -NoProfile -File pcb-art/run.ps1 -Config examples/whale-lion/config.json -OutDir <ABS dir>` and read <dir>/preview/compare.png"
   }
 }

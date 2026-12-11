@@ -33,10 +33,11 @@
   （`0.0250 → 0.5006 / 1.300 / 0.550`，`_clamp` 零裁剪）；② `tools/s3_art.py:221-241` 的 `_clamp()`
   把 GTL/GTS/GTO/GBL 夹到 `erode(board, edge_px)` 内 —— 基准板靠它收口（裁剪前 GTL 0.125 / GTO 0.2121）。
   实测：基准板 **`S6=PASS 17/17`**、`edge 0.2828 / 0.3182 / 0.4697`；鲸娘板 **`S6=PASS 15/17`**（2 n/a）。
-- **这一笔没有修剪影，别读成「鲸娘板修好了」**：该板的板形本来就是**裁剪矩形**（深蓝底被判进 NAVY=铜，
-  `art` = 整幅 crop `754×967`，`GKO` 1 环 / 32 顶点 / 6666.09 mm² ≈ 外框 6665.87 mm²），
+- **这一笔没有修剪影，别读成「鲸娘板修好了」**：**阶段③当时**该板的板形还是**裁剪矩形**（深蓝底被判进
+  NAVY=铜，`art` = 整幅 crop `754×967`，`GKO` 1 环 / 32 顶点 / 6666.09 mm² ≈ 外框 6665.87 mm²），
   修几何只是把 0.5 mm 边距让出来。`examples/whale-lion/EXPECTED.json` 的 `open_issues.board.silhouette`
-  与 `edge.sentinel` 仍是 open（该文件在本轮写范围之外，未刷新）。
+  与 `edge.sentinel` **在那一轮结束时**是 open（`board.silhouette` 已于同日晚些时候的「板形修复」里改
+  `resolved`，见本条最后一段）。
 - **裁剪记账**（`s3_geo.json` **顶层** `edge_clearance`，不在 `stats` 下）：基准板 GTL 裁
   **0.0931 mm² / 149 px / 2 个连通域被削边**、GTO **0.0169 mm² / 27 px / 1 个**、GTS/GBL **0**，
   合计 **0.1100 mm² / 176 px**（四层成品面积的 0.0012%，**0 个连通域被整块删掉**）；鲸娘板 **0 mm²**。
@@ -60,6 +61,44 @@
   `_reports/artpcb/work/task22-base-run.log`、`task22-whale-run.log`、
   `_reports/artpcb/work/pcbart3-work/s6_dfm.json` + `pcbart3-out/preview/metrics.json`、
   完整证据包 `_reports/artpcb/EDGE-GEOMETRY-FIX.md`（**本机证据**，`_reports/` 不入库）。
+
+### 同日追加 · 板形修复：鲸娘板从「裁切矩形」变成真角色剪影（12:50–13:50；全链 `TIMING total=893.27s` / exit 0）
+
+- **根因是两个条件叠在一起，缺一不可**：`examples/whale-lion/config.json` 的 `crop` =
+  `28,169,782,1136`（754×967）**正好等于主体 bbox**，裁完画面里一点背景都不剩 ⇒
+  `bgmodel.border_connected_background()` 找不到背景；**并且** `imageMode` 缺省 `off`
+  （`s1_classify.py:579`）⇒ `s2_binary.py` 走 legacy `body_mask()`，**bgmodel 根本没被调用**。
+  只删 crop、或只开 `auto`，`art` 都还是整幅 —— 这是上一段那句「板形是裁剪矩形」的真正机制。
+- **修法只动配置**：`crop` 全幅 `0,0,880,1280` + `"imageMode": "auto"`（`tools/` 一个字节没动；
+  `crop` 键不能删，`s1_classify.py:524` 是硬取）。图类必须判成 **`fullcolor`** —— 判成 `flat` 时
+  `art_flat.py:123` 的 `frame_art=True` 会把 art 打回整幅、板形又变回矩形（原图直判是 `halftone`，
+  上采样到设计帧才是 `fullcolor`）。
+- **读数（`_reports/artpcb/SHAPE-FIX.md`，pcbart3 → pcbart4）**：art 占设计帧 **100% → 49.01%**；
+  `GKO` **32 → 2327** 顶点（仍是 **1 个环** —— 剪影本来就该是 1 环，**环数不是判据**）；
+  板面积/自身 bbox **1.0 → 0.78721**；四个 365² 角块 board 占比 99.92% → **3.7% / 11.8% / 0% / 0.24%**；
+  板 **72.200 × 92.325 → 71.05 × 91.25 mm**；`edge.copper / maskopen / silk = 0.4507 / 0.5303 / 1.4773 mm`；
+  `S6` 仍 **`PASS 15/17`**（2 `DECLARED-ABSENT`）。
+- **`board IoU` 0.99996 → 0.78663 不是退化**：`s5_preview.py:253` 的 `src_board = src != BLACK`，
+  深蓝全出血底判 NAVY（black 0.0%）⇒ `src_board` ≡ 整帧；板是裁切矩形时比值**定义上恒为 1**。
+  现在渲染栅格 = 板自身 bbox ⇒ 它变成**板面积 / 板 bbox 面积**（0.78663）。**它仍不是「与源图轮廓的
+  形状吻合度」**；真正的形状判据是 `GKO` 顶点数（32 → 2327）与 `art` 占帧比（深底插画应在 45–55%）。
+  navy IoU 0.88137 → 0.53734 同理：`src_navy` 含整片深蓝背景，板缩成剪影后背景不再算铜。
+- **交叉验证（强于任何单侧读数）**：另一条独立实现（skill `pcb-art-board`，直写嘉立创 EDA 专业版，
+  与本仓无共享几何代码）出 **71.03 × 91.24 mm**（板面 5156.87 mm²，`_reports/artpcb/SPEC.md:74`），
+  本仓修板形后 **71.05 × 91.25 mm**（5103.72 mm²）—— **板尺寸差 0.02 mm**，板面差 1.0%。
+- **外框变了就是另一个件，面积 −23.4% 别跨件比**：`71.200 × 91.325`（修几何前）→
+  `72.200 × 92.325`（上一段那些读数）→ **`71.05 × 91.25`（现在）**，是**三个不同的板**；
+  −23.4% 是相对上一段的 72.2 × 92.325（6665.6 → 5103.72 mm²）算的，不是相对 71.2 × 91.325。
+  报价 / 装配件 / 面板化都要按新外框重算；仍在 ≤100×100 mm 档内。
+- **文档侧同步**：仓库根 `README.md`（案例节尺寸、板形行、board IoU 语义、逐层 IoU、`edge` 三值、
+  交叉验证）与 `AGENTS.md`（三阶段表加阶段④、新增「阶段④：板形」小节、板形判据、两块板的读数分开标）
+  改成修后读数；**「曾经是矩形」那一段作为历史原样保留**，那是本案例最值钱的教训之一。
+  `examples/whale-lion/{config.json,EXPECTED.json,README.md}` 与 Gerber/预览由 pcbart4 那一笔重出。
+- 依据：`_reports/artpcb/work/task26-shape-run.log`（`TIMING total=893.27s`、`exit 0`、`S6=PASS 15/17`）、
+  `_reports/artpcb/work/pcbart4-work/{s2_report.json,s3_geo.json,s6_dfm.json}`、
+  `pcbart4-out/preview/metrics.json`（`iou.board 0.78663`）、完整证据包 `_reports/artpcb/SHAPE-FIX.md`
+  （**本机证据**，`_reports/` 不入库）；改前基线 `pcbart3-*` 保留对照。
+  回归：`tests/run_tests.ps1` **11 组 / 836 条**、`repo_check` **GREEN 7/7**。
 
 ---
 

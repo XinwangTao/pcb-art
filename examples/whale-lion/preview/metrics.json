@@ -3,35 +3,35 @@
     "bare_exposed_px": 0,
     "holes": [],
     "mm_size": [
-      72.2,
-      92.325
+      71.05,
+      91.25
     ],
     "px": {
       "deep": 0,
-      "gbl": 16108423,
+      "gbl": 10489410,
       "gbo": 0,
       "gbs": 0,
-      "gko": 23998274,
-      "gtl": 20719594,
-      "gto": 1626268,
-      "gts": 5776100
+      "gko": 18373374,
+      "gtl": 15124143,
+      "gto": 1559905,
+      "gts": 5770304
     },
     "px_per_mm": 30.0,
     "shape": [
-      5540,
-      4332
+      5476,
+      4264
     ]
   },
   "iou": {
-    "board": 0.99996,
-    "gold": 0.93916,
-    "midblue": 0.48174,
-    "navy": 0.88137,
-    "white": 0.79434
+    "board": 0.78663,
+    "gold": 0.93947,
+    "midblue": 0.45938,
+    "navy": 0.53734,
+    "white": 0.79804
   },
   "iou_scope": "gold/white/navy/midblue are measured inside the board only",
   "source_coverage": {
-    "gold_px": 1396210,
-    "white_px": 463673
+    "gold_px": 1392830,
+    "white_px": 443206
   }
 }

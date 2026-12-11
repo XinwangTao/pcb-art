@@ -22,13 +22,18 @@
 
 ---
 
-## 真实案例：舞狮鲸娘（880×1280 深蓝全出血底 → 72.2 × 92.325 mm）
+## 真实案例：舞狮鲸娘（880×1280 深蓝全出血底 → 71.05 × 91.25 mm 角色剪影）
 
-一张四边无边框的深蓝底插画，六段全链产出一块 72.2 × 92.325 mm 的单件板（`as-of 2026-12-11` 修几何后；
-修前 71.20 × 91.325 mm）—— **但它的板形是裁剪矩形，不是角色剪影**：深蓝底被分进 NAVY（= 铜），
-`s2_report.body.body_area_px = 729,118` 正好是整幅 crop 的 `754 × 967`，于是 `board = dilate(art, 0.5 mm)`
-出来就是矩形（`GKO` 1 环 / 32 顶点 / 6666.09 mm² ≈ 外框 6665.87 mm²）。修几何只把板边余量让了出来，
-**没有修剪影**。这个案例现在是仓库的
+一张四边无边框的深蓝底插画，六段全链产出一块 **71.05 × 91.25 mm** 的单件板（`as-of 2026-12-11 13:45`，
+修板形之后；只修几何、还没修板形时是 72.2 × 92.325 mm）。**它曾经是一块裁切矩形**，这是本案例最值钱的
+一段历史：`crop` 当时是 `28,169,782,1136`（754×967，**正好等于主体 bbox**），裁完画面里一点背景都不剩，
+`bgmodel.border_connected_background()` 找不到背景；**并且** `imageMode` 缺省 `off`，bgmodel 根本不被
+调用 —— **两个条件缺一不可**，只改一个板形仍然是矩形。于是 `art` = 整幅裁切框（`body_area_px = 729,118`
+= `754 × 967`），`GKO` 1 环 / 32 顶点 / 6666.09 mm² ≈ 外框 6665.87 mm²，而 `S6` 照样 `PASS 15/17`
+—— **闸门不量板形**（见下表「板框 IoU」行）。改成 `crop` 全幅 880×1280 + `imageMode: "auto"` 之后
+`s2` 才走 `bgmodel`（`bg_share 0.49836`、`is_full_bleed false`），`art` 变成角色（占设计帧 **49.01%**），
+`GKO` **1 环 / 2327 顶点**，板 → **71.05 × 91.25 mm**（面积 −23.4%，**外框变了就是另一个件**）。
+这个案例现在是仓库的
 **异色底板回归基线**：配置 [`examples/whale-lion/config.json`](examples/whale-lion/config.json)、
 机器可读期望值 [`examples/whale-lion/EXPECTED.json`](examples/whale-lion/EXPECTED.json)、
 逐项说明 [`examples/whale-lion/README.md`](examples/whale-lion/README.md)。
@@ -38,26 +43,30 @@
 | 项 | 值 |
 |---|---|
 | 源图 | 880×1280 全出血深蓝底插画，四边无边框 |
-| 板 | **72.2 × 92.325 mm** 单件板，双面（GBL 实心铺铜 7.16 M px，`s6` 的 `backcopper` 门）。**板形是矩形，不是剪影**，见下一行 |
-| 板形 | **矩形**（`GKO` 1 环 / 32 顶点 / 6666.09 mm² ≈ 外框面积 6665.87 mm²）：`s1` 把深蓝底判成 NAVY（= 铜），`art` = 整幅 crop ⇒ `dilate(art, 0.5 mm)` 就是矩形。所以 `board IoU 0.99996` 是**定义上的必然**，不是剪影准确度（修几何前后都如此，0.99964 → 0.99996 只是板变大） |
-| 板框 IoU | **0.99996**（`_reports/artpcb/work/pcbart3-out/preview/metrics.json` 的 `iou.board`；修几何前 0.99964） |
-| s1 分类 | 默认 `gold_chroma=20`（修前）：navy 52.71%（铜）/ white 27.68% / gold **0.03%** / black 1.67%；改 `adaptive_lab` + `gold_chroma=8.0`（修后）：navy 59.58%（铜）/ gold **23.86%** / white 7.92% / midblue 8.64% |
-| 色层 IoU（修后） | gold **0.93916** / white 0.79434 / navy 0.88137 / midblue 0.48174（修几何前 0.93922 / 0.79449 / 0.91585 / 0.61518；navy/midblue 的下降与板长大 2.51% 同源，见下第 5 条） |
-| S6 | **`PASS 15/17`**（15 passed + 2 `DECLARED-ABSENT`：`gko.cutout_is_ring`、`lanyard` 按 `lanyard.enabled=false` 声明缺失；`n/a` 留在分母、**不计通过**）。`edge.copper / maskopen / silk = 0.5006 / 1.300 / 0.550 mm`（规则 0.25）。**「按给定判据通过」≠「这块板被验证过」** |
-| 全链 | 冷跑 **807.59 s**、`exit 0`、`S6=PASS 15/17`（`_reports/artpcb/work/task22-whale-run.log:70,75`）。同一条链在阶段②（只修量具）是 `FAIL 2/17`、阶段①（量具假绿）是 `PASS 15/17` —— 三个读数都要带阶段引用 |
+| 板 | **71.05 × 91.25 mm** 单件板（**5103.72 mm²**），双面（GBL 实心铺铜 4,662,163 px，`s6` 的 `backcopper` 门）。板形 = **角色剪影**，见下一行 |
+| 板形 | **角色剪影**：`GKO` **1 个环 / 2327 顶点 / 5103.72 mm²**，板面积 / 自身 bbox = **0.78721**，四个 365×365 角块的 board 占比 **3.7% / 11.8% / 0% / 0.24%**（四角都是背景），`preview/render_front.png` 四角像素 `[0,0,0]`。历史（**别删**）：修板形前 `crop` = 主体 bbox + `imageMode: off` ⇒ `art` = 整幅裁切框 ⇒ `GKO` 1 环 / **32 顶点** / 6666.09 mm² ≈ 外框，**矩形是定义上的必然**（`_reports/artpcb/SHAPE-FIX.md`） |
+| 板框 IoU | **0.78663**（`examples/whale-lion/preview/metrics.json` 的 `iou.board`）。**语义变了**：`s5` 的 `src_board = src != BLACK`，而深蓝底被判 NAVY（black 0.0%）⇒ `src_board` ≡ 整帧；修板形前板框就是整帧 ⇒ 比值**定义上恒为 1**（`0.99996` 是定义必然 + 栅格误差，**不是形状吻合度**）。现在渲染栅格 = 板自身 bbox ⇒ 这个数 = **板面积 / 板 bbox 面积**（21.3% 的 bbox 是板外）。**它仍不是「与源图角色轮廓的形状吻合度」** —— 形状证据看 `GKO` 顶点数 32→2327、面积/bbox 1.0→0.787、四角占比 |
+| s1 分类 | 修板形后（`imageMode: auto`，全幅判 `fullcolor`）：navy 73.46%（含深蓝背景）/ gold 15.55% / midblue 6.04% / white 4.95% / black 0；色板仍是 `adaptive_lab` + `gold_chroma=8.0`。修色板后、修板形前（裁切图）：navy 59.58%（铜）/ gold **23.86%** / white 7.92% / midblue 8.64%；默认 `gold_chroma=20` 首跑：navy 52.71% / white 27.68% / gold **0.03%** / black 1.67% |
+| 色层 IoU（修板形后） | gold **0.93947** / white **0.79804** / navy **0.53734** / midblue **0.45938**（修板形前 0.93916 / 0.79434 / 0.88137 / 0.48174）。navy 0.88→0.54 **不是退化**：`src_navy` 含整片深蓝背景（73.46% 帧），板缩成剪影后背景不再算铜，并集变大；midblue 同理 —— 板从整幅矩形 6665.6 mm² 缩到剪影 5103.72 mm²，**各色分母跟着变，跨板尺寸不能比这个数** |
+| S6 | **`PASS 15/17`**（15 passed + 2 `DECLARED-ABSENT`：`gko.cutout_is_ring`、`lanyard` 按 `lanyard.enabled=false` 声明缺失；`n/a` 留在分母、**不计通过**）。`edge.copper / maskopen / silk = 0.4507 / 0.5303 / 1.4773 mm`（规则 0.25）。板是剪影后铜离板边**天然 ≥0.5 mm**（板 = 剪影 + 0.5 mm 边距），`_clamp` 零裁剪；修板形前是 `0.5006 / 1.300 / 0.550`。**「按给定判据通过」≠「这块板被验证过」** |
+| 全链 | 冷跑 **893.27 s**、`exit 0`、`S6=PASS 15/17`（`_reports/artpcb/work/task26-shape-run.log`）。同一条链四个阶段的读数不同：① 量具假绿 `PASS 15/17` → ② 只修量具 `FAIL 2/17` → ③ 只修几何 `PASS 15/17`（807.59 s）→ ④ 修板形 `PASS 15/17`（893.27 s，**当前**）—— **引用任一读数都必须带阶段 + as-of**（`examples/whale-lion/EXPECTED.json` 的 `s6_history` 是五步，多一个「修色板」节点，阶段划分见 `AGENTS.md`） |
 
 这个案例解决了什么（五条都给机制）：
 
-1. **深色全出血底的能量出主体 bbox（但板框没用它）**（**仓库既有能力，不是本次新增**）：`tools/bgmodel.py::border_connected_background()`
+1. **深色全出血底的能量出主体 bbox —— 但它长期是空转的**（**仓库既有能力，不是本次新增**）：`tools/bgmodel.py::border_connected_background()`
    用边框种子色 + 连通域判背景，`subject_from_bg` 给出主体掩膜 —— 实测 bg **49.57%** / subj **48.84%**、
    bbox `(35,176,775,1128)` = 741×953，与独立口径（二次曲面背景 + `dev>45` 逐像素）的 737×951 差 ≤4 px。
-   **但这只证明 `bgmodel` 量得准，不证明板框用了它**：`s2` 的板框取自 `s1` 前景 `art`，本图的 `art` = 整幅
-   crop ⇒ 成品板是矩形（见上表「板形」行）。**这条差距在本仓仍未修**，`examples/whale-lion/EXPECTED.json`
-   的 `open_issues.board.silhouette` 仍是 open。
+   **但它以前一次都没被调用**：`s1_classify.py:579` 的 `imageMode` 缺省 `off` ⇒ `s2_binary.py` 走 legacy
+   `body_mask()`；再加上 `crop` 贴着主体、画面里没有背景可抠 —— 两个条件缺一不可。现在 `crop` 全幅 +
+   `imageMode: "auto"`，`s2_report.body.mode` 变成 `bgmodel`，`GKO` 32 → **2327** 顶点
+   （`EXPECTED.json` 的 `open_issues.board.silhouette` 已 `resolved`）。**判据**：`s1_meta.json` 的
+   `image_mode` 必须是 **`fullcolor`** —— 判成 `flat` 时 `art_flat.py:123` 的 `frame_art=True` 会把 art
+   打回整幅、板形又变回矩形（原图直判是 `halftone`，JPEG 噪点误判；上采样到设计帧才是 `fullcolor`）。
 2. **浅暖色进不了沉金，根因是 `gold_chroma` 默认值太严**：默认 `20` 对奶油 `#F2E7D2`
    （L\*91.86 / b\*+9.42，chroma 9.42）**失明**，GOLD 类 0 像素 ⇒ gold IoU 0.1758。
    改 `paletteMode=adaptive_lab` + `adaptive.gold_chroma: 8.0`（8.0 落在实测空隙 `(6.79, 9.42)` 内，
-   基准板上 Δgold=0.0000）后 gold IoU **0.1758 → 0.93922**（修几何后 0.93916）、s1 的 gold 占比 0.03% → 23.86%。
+   基准板上 Δgold=0.0000）后 gold IoU **0.1758 → 0.93922**（阶段③ 0.93916、阶段④ 修板形后 0.93947，
+   见下表）、s1 的 gold 占比 0.03% → 23.86%。
 3. **`classify_anchored()` 收不到配置是真接口缺口**：它此前把判据写死，调用方给对了色板也分不对；
    现在接受 `config=None` 并原样透传给 `map_clusters()`，同时回传 `class` / `class_shares`
    （`tools/palette.py`，纯增量，该模块 selftest 16 → 20 条）。
@@ -74,17 +83,23 @@
    （`0.0250 → 0.5006 / 1.300 / 0.550`，s3 的 `_clamp` 零裁剪）；② `tools/s3_art.py:221-241` 的 `_clamp()`
    把成品夹到 `erode(board, edge_px)` 内（基准板靠它收口，这块板没触发）。代价：外框
    **71.20 × 91.325 → 72.2 × 92.325 mm**（+1.0 × +1.0 mm，面积 +2.51%），仍在 ≤100×100 mm 档内。
-   阈值 `edge_clear_mm = 0.25` 与 `min_feature_mm = 0.127` **全程一个都没动**。三阶段表见 `AGENTS.md`。
+   阈值 `edge_clear_mm = 0.25` 与 `min_feature_mm = 0.127` **全程一个都没动**。
+   **阶段④ 修板形之后同一块板变成 `0.4507 / 0.5303 / 1.4773 mm`**（板 = 角色剪影 + 0.5 mm，铜离板边天然
+   ≥0.5 mm，`_clamp` 仍零裁剪），阈值同样一个都没动；外框跟着变成 71.05 × 91.25 mm。三阶段表 + 阶段④
+   见 `AGENTS.md`。
 
 **与第三方 skill `pcb-art-board` 的关系。** 那是**另一条独立实现**（不在本仓），同一张图也做出来了，
 并且能直接写进嘉立创 EDA 专业版（48/48 图元、DRC 0、金区 30.2%）。两者价值不同：`pcb-art` 的是
 **闸门与可复现**（17 门 DFM、内容寻址缓存、逐层 IoU 对账），`pcb-art-board` 的是**直写 EDA 的通道**。
-两边尺寸对得上：**71.0 × 91.24 mm** vs **72.2 × 92.325 mm**（差 1.2 × 1.1 mm —— 板边余量口径不同：
-本仓 2026-12-11 修几何后把 0.5 mm 边距真的让了出来，外框各向 +1 mm）。
-注意：这张图在 `pcb-art` 侧现在是 `S6=PASS 15/17`（2 门声明缺失）、`edge.copper 0.5006` /
-`edge.maskopen 1.300` / `edge.silk 0.550 mm`（2026-12-11 修几何后；只修量具、未修几何时是
-`0.0250 / 0.8000 / 0.0250`、`FAIL 2/17`）。
-**「按给定判据通过」不等于「这块板被验证过」** —— 它没有被制造过，两份实现的外框策略也不同，
+
+**两条完全不同的代码路径，板尺寸差 0.02 mm**：skill 出的是 **71.03 × 91.24 mm**（板面 5156.87 mm²，
+`_reports/artpcb/SPEC.md:74`），本仓修板形后是 **71.05 × 91.25 mm**（板面 5103.72 mm²）—— 尺寸差
+**0.02 mm**，板面差 1.0%（剪影简化的取舍不同）。两个实现没有共享任何几何代码，却各自把同一张图算成
+同一个剪影闭环（本仓 `GKO` 1 环 / 2327 顶点），**这条交叉验证比任何单侧读数都有说服力**。
+注意：这张图在 `pcb-art` 侧现在是 `S6=PASS 15/17`（2 门声明缺失）、`edge.copper 0.4507` /
+`edge.maskopen 0.5303` / `edge.silk 1.4773 mm`（`as-of 2026-12-11 13:45`，修板形后；只修几何时是
+`0.5006 / 1.300 / 0.550`；只修量具时 `0.0250 / 0.8000 / 0.0250`、`FAIL 2/17`）。
+**「按给定判据通过」不等于「这块板被验证过」** —— 它没有被制造过，两份实现的边距/简化口径也不同，
 别把 `15/17` 当成跨实现的共识。
 
 ```powershell
